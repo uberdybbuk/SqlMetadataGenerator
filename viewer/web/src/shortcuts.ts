@@ -49,6 +49,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
             { keys: [`${MOD}P`], label: "Filter the object tree" },
             { keys: [`${MOD}U`], label: "Change the database" },
             { keys: [IS_MAC ? "⌥N" : "Alt+N"], label: "New query on the current database" },
+            { keys: [IS_MAC ? "⌥W" : "Alt+W"], label: "Close the tab" },
         ],
     },
     {
