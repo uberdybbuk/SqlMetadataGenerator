@@ -44,6 +44,9 @@ export interface ServerInfo {
     edition: string;
     collation: string;
     machineName: string;
+    // Who the connection is logged in as, as the server reports it (DOMAIN\\user under
+    // integrated security), not the user name typed into the connection entry.
+    login: string;
 }
 
 // Null on the fields PostgreSQL has no counterpart for: there is no recovery model, no

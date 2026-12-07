@@ -10,6 +10,11 @@ public sealed class ServerInfo
     public required string Edition { get; init; }
     public required string Collation { get; init; }
     public required string MachineName { get; init; }
+
+    // The login the connection is made as, in the server's own words: a SQL login's name, or
+    // DOMAIN\user under integrated security. Read from the server rather than taken from the
+    // connection entry, which has no user at all for integrated security.
+    public required string Login { get; init; }
 }
 
 // A row of the server dashboard. The sizes come from sys.master_files: these are the ALLOCATED

@@ -35,6 +35,7 @@ export type IconName =
     | "panel-bottom-open"
     | "panel-left-close"
     | "panel-left-open"
+    | "user"
     | "x";
 
 const PATHS: Record<IconName, string> = {
@@ -86,6 +87,7 @@ const PATHS: Record<IconName, string> = {
     "panel-bottom-open": '<path d="M6 15l6 -6l6 6" />',
     "panel-left-close": '<path d="M11 7l-5 5l5 5" /> <path d="M17 7l-5 5l5 5" />',
     "panel-left-open": '<path d="M7 7l5 5l-5 5" /> <path d="M13 7l5 5l-5 5" />',
+    "user": '<path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" /> <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />',
     "x": '<path d="M18 6l-12 12" /> <path d="M6 6l12 12" />',
 };
 
@@ -118,6 +120,7 @@ export const ICON_LABELS: Record<IconName, string> = {
     "panel-bottom-open": "show the results",
     "panel-left-close": "hide the object tree",
     "panel-left-open": "show the object tree",
+    user: "login",
     x: "close",
 };
 

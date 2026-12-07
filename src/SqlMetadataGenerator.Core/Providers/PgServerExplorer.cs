@@ -15,7 +15,8 @@ public sealed class PgServerExplorer(string connectionString) : IServerExplorer
             SELECT current_setting('server_version'),
                    split_part(version(), ' on ', 2),
                    (SELECT datcollate FROM pg_database WHERE datname = current_database()),
-                   COALESCE(host(inet_server_addr()), 'local')
+                   COALESCE(host(inet_server_addr()), 'local'),
+                   session_user
             """;
 
         await using var conn = await Db.OpenAsync(DatabaseProvider.Postgres, connectionString, ct);
@@ -33,6 +34,9 @@ public sealed class PgServerExplorer(string connectionString) : IServerExplorer
             Edition = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim(),
             Collation = reader.IsDBNull(2) ? "?" : reader.GetString(2),
             MachineName = reader.IsDBNull(3) ? "local" : reader.GetString(3),
+            // session_user, not current_user: a SET ROLE inside a query must not change who the
+            // connection says it is.
+            Login = reader.IsDBNull(4) ? "?" : reader.GetString(4),
         };
     }
 

@@ -402,7 +402,7 @@ export function ObjectTree({ alias }: { alias: string }) {
 
     // The page on the right moved: open the way to it. Done while rendering, not in an effect,
     // so the tree never draws one frame with the path still closed.
-    const server = read<{ server: { product: string }; databases: DatabaseInfo[] }>(serverKey(alias));
+    const server = read<{ server: { product: string; login: string }; databases: DatabaseInfo[] }>(serverKey(alias));
     const databases = server?.status === "ready" ? server.value.databases : NO_DATABASES;
     const product = server?.status === "ready" ? server.value.server.product : "";
     const system = SYSTEM_DATABASES[product] ?? NO_SYSTEM_DATABASES;
@@ -815,6 +815,14 @@ export function ObjectTree({ alias }: { alias: string }) {
                     emptyText="No connections."
                     onOpen={() => setConnectionsWanted(true)}
                 />
+                {/* Who the tree is reading as, always in sight: a read-only login and an admin one see
+                    different things, and the connection entry alone does not say which this is. */}
+                {server?.status === "ready" && (
+                    <div className="otree-login" title={`Connected as ${server.value.server.login}`}>
+                        <Icon name="user" size={13} />
+                        <span className="mono">{server.value.server.login}</span>
+                    </div>
+                )}
                 <Combo
                     label="Database"
                     icon="database"
