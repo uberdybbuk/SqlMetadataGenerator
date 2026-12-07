@@ -28,7 +28,8 @@ public sealed class ServerExplorer(string connectionString) : IServerExplorer
                 CONVERT(nvarchar(64),  SERVERPROPERTY('ProductLevel')),
                 CONVERT(nvarchar(128), SERVERPROPERTY('Edition')),
                 CONVERT(nvarchar(128), SERVERPROPERTY('Collation')),
-                CONVERT(nvarchar(128), SERVERPROPERTY('MachineName'));
+                CONVERT(nvarchar(128), SERVERPROPERTY('MachineName')),
+                SUSER_SNAME();
             """;
 
         await using var conn = await OpenAsync(ct);
@@ -47,6 +48,7 @@ public sealed class ServerExplorer(string connectionString) : IServerExplorer
             Edition = reader.IsDBNull(2) ? "?" : reader.GetString(2),
             Collation = reader.IsDBNull(3) ? "?" : reader.GetString(3),
             MachineName = reader.IsDBNull(4) ? "?" : reader.GetString(4),
+            Login = reader.IsDBNull(5) ? "?" : reader.GetString(5),
         };
     }
 

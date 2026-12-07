@@ -108,11 +108,10 @@ export function ServerPage() {
             <h1>{alias}</h1>
             <p className="subtitle">
                 <span className="mono">{connection?.server ?? "—"}</span>
-                {connection?.user && <> · {connection.user}</>}
                 {connection?.description && <> · {connection.description}</>}
                 <br />
                 {server.product} {server.productVersion} {server.productLevel} · {server.edition} ·{" "}
-                {server.collation} · machine {server.machineName}
+                {server.collation} · machine {server.machineName} · as <span className="mono">{server.login}</span>
             </p>
 
             <div className="badges">

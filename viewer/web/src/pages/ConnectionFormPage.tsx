@@ -149,7 +149,7 @@ function ConnectionForm({ existing }: { existing: ConnectionSummary | null }) {
             const info = await api.testConnection(request());
             setTest({
                 kind: "ok",
-                message: `${info.product} ${info.productVersion} ${info.productLevel} · ${info.edition} · ${info.machineName}`,
+                message: `${info.product} ${info.productVersion} ${info.productLevel} · ${info.edition} · ${info.machineName} · as ${info.login}`,
             });
         } catch (err) {
             setTest({ kind: "fail", message: err instanceof Error ? err.message : String(err) });
