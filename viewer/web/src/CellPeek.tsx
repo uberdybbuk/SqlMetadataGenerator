@@ -86,6 +86,18 @@ export function useCellPeek() {
         scheduleClose();
     }, [scheduleClose]);
 
+    // Opens a cell straight in the dialog, for Enter, F2 and double-click. This is the grid's one
+    // way into a value's text: the grid itself selects cells, never text. Focus goes back to
+    // where it was on close, so the arrows keep working.
+    const returnFocus = useRef<HTMLElement | null>(null);
+    const open = useCallback((cell: HTMLElement, info: PeekInfo) => {
+        cancelOpen();
+        cancelClose();
+        setPeek(null);
+        returnFocus.current = document.activeElement as HTMLElement | null;
+        setExpanded({ ...info, cell, text: info.text ?? cell.textContent ?? "" });
+    }, []);
+
     // New rows replace the cells; a popup must not point at one that is gone.
     const reset = useCallback(() => {
         cancelOpen();
@@ -111,16 +123,26 @@ export function useCellPeek() {
                         }
                     }}
                     onExpand={() => {
+                        returnFocus.current = document.activeElement as HTMLElement | null;
                         setExpanded(peek);
                         setPeek(null);
                     }}
                 />
             )}
-            {expanded && <PeekDialog peek={expanded} onClose={() => setExpanded(null)} />}
+            {expanded && (
+                <PeekDialog
+                    peek={expanded}
+                    onClose={() => {
+                        setExpanded(null);
+                        returnFocus.current?.focus({ preventScroll: true });
+                        returnFocus.current = null;
+                    }}
+                />
+            )}
         </>
     );
 
-    return { hoverCell, leaveGrid, reset, element };
+    return { hoverCell, leaveGrid, open, reset, element };
 }
 
 function PeekPopup({
