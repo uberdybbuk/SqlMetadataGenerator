@@ -186,6 +186,9 @@ export function TabBar() {
     // Option/Alt+N opens one from anywhere, the SQL editor included. Not Cmd/Ctrl+N as in SSMS:
     // the browser keeps that for a new window and never hands it to the page. Taken in the capture
     // phase and stopped there, so the editor does not also type the "˜" a Mac's Option+N makes.
+    //
+    // Option/Alt+W closes the active tab the same way, for the same reason: Cmd/Ctrl+W closes the
+    // browser tab and the page never sees it.
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (isAltKey(e, "KeyN")) {
@@ -194,11 +197,17 @@ export function TabBar() {
                 if (newQuery) {
                     navigate(newQuery);
                 }
+            } else if (isAltKey(e, "KeyW")) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (tabs.active) {
+                    requestClose(tabs.active);
+                }
             }
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
-    }, [newQuery, navigate]);
+    });
 
     const newQueryKey = IS_MAC ? "⌥N" : "Alt+N";
 
