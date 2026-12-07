@@ -63,6 +63,20 @@ export const SHORTCUTS: ShortcutGroup[] = [
         ],
     },
     {
+        title: "Result grid",
+        items: [
+            { keys: ["↑ ↓ ← →"], label: "Move the active cell" },
+            { keys: ["Shift+↑ ↓ ← →", "Shift+click", "Drag"], label: "Grow or shrink the selection" },
+            { keys: [`${MOD}↑ ↓ ← →`], label: "Go to the edge (with Shift: select to the edge)" },
+            { keys: ["Home", "End", "PgUp", "PgDn"], label: "Start or end of the row, a page up or down" },
+            { keys: [`${MOD}click`], label: "Add a cell, row or column to the selection" },
+            { keys: ["Enter", "F2", "Double-click"], label: "Open the value as text" },
+            { keys: [`${MOD}A`], label: "Select all" },
+            { keys: [`${MOD}C`], label: "Copy the selection" },
+            { keys: ["Esc"], label: "Clear the selection" },
+        ],
+    },
+    {
         title: "Object tree",
         items: [
             { keys: ["↑", "↓"], label: "Move" },

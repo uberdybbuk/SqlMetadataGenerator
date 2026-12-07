@@ -431,9 +431,28 @@ a.badge:hover {
     background: var(--panel);
 }
 
-/* Focusable only so the copy shortcut knows which grid is meant; not a stop for the keyboard. */
+/* Focusable so the copy shortcut and the arrow keys know which grid is meant. Not a Tab stop:
+   a click puts focus here. The active cell's frame shows where the keys go. */
 .table-wrap:focus {
     outline: none;
+}
+
+/* The grid selects cells, not text. A value's text is selected in the dialog Enter, F2 or a
+   double-click opens. */
+.table-wrap tbody,
+.table-wrap th button {
+    user-select: none;
+}
+
+/* The cell the arrow keys move from. A frame, not a fill, so it reads over the selection colour.
+   The scroll margin keeps a cell reached with the keys from stopping under the sticky header. */
+.table-wrap td.active {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.table-wrap td {
+    scroll-margin-top: 36px;
 }
 
 table {

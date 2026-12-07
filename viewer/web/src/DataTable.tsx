@@ -1,4 +1,5 @@
 import {
+    type KeyboardEvent,
     type MouseEvent,
     type ReactNode,
     useCallback,
@@ -9,9 +10,10 @@ import {
     useState,
 } from "react";
 
-import { useCellPeek } from "./CellPeek";
+import { type PeekInfo, useCellPeek } from "./CellPeek";
 import { formatCellText } from "./cell";
 import { buildHtml, buildPlainText, type CopyRegion } from "./clipboard";
+import { IS_MAC } from "./shortcuts";
 
 // The one grid in the app. Sorting, column widths and selection all live here, so that a header
 // click means the same thing whether you are looking at a query result, a column list or a table
@@ -20,6 +22,12 @@ import { buildHtml, buildPlainText, type CopyRegion } from "./clipboard";
 // Selection works as it does in SSMS: the row-number gutter down the left edge selects rows, the
 // header name selects the column, the corner cell selects everything, and Ctrl/Cmd+C copies the
 // selection as text and as HTML. Sorting has its own arrow button, shown under the pointer.
+//
+// The grid selects cells, never text. A drag that sometimes picked text and sometimes cells left
+// the user guessing which one it would be. Dragging or Shift+clicking selects a rectangle, the
+// arrows move the active cell and Shift+arrows grow or shrink the selection from its anchor, as
+// in Excel. A value's text is reached on purpose: Enter, F2 or a double-click opens the cell in
+// the peek dialog, where text is selected as usual.
 export type SortValue = string | number | boolean | null;
 
 export interface Column<T> {
@@ -81,6 +89,12 @@ interface DataTableProps<T> {
 const MIN_WIDTH = 56;
 const GUTTER = "__rownum";
 
+// A cell by its row key and column key.
+interface Pos {
+    row: string;
+    col: string;
+}
+
 interface Selection {
     // Row keys, not indexes: sorting moves rows around and a selection must survive that.
     rows: Set<string>;
@@ -88,9 +102,23 @@ interface Selection {
     // "rowKey:columnKey"
     cells: Set<string>;
     all: boolean;
+    // Where a Shift+click or Shift+arrow range starts, and the cell the keyboard moves from.
+    // The range between them is worked out against the rows as they are on screen.
+    anchor: Pos | null;
+    active: Pos | null;
 }
 
-const NO_SELECTION: Selection = { rows: new Set(), cols: new Set(), cells: new Set(), all: false };
+// What a range covers: a rectangle of cells, a run of whole rows, or a run of whole columns.
+type Extent = "cell" | "row" | "col";
+
+const NO_SELECTION: Selection = {
+    rows: new Set(),
+    cols: new Set(),
+    cells: new Set(),
+    all: false,
+    anchor: null,
+    active: null,
+};
 
 const cellKey = (row: string, column: string) => `${row}:${column}`;
 
@@ -127,38 +155,6 @@ export function DataTable<T>({
     const { reset: resetPeek } = peek;
     useEffect(() => resetPeek(), [rows, columnKeys, resetPeek]);
 
-    // Every kind of selection clears the others: clicking a cell drops the previous row,
-    // column or select-all, and that cell becomes the active selection.
-    const selectRow = useCallback((key: string, additive: boolean) => {
-        setSelection((current) => {
-            const next = additive && !current.all ? new Set(current.rows) : new Set<string>();
-            toggle(next, key);
-            return { rows: next, cols: new Set(), cells: new Set(), all: false };
-        });
-    }, []);
-
-    const selectColumn = useCallback((key: string, additive: boolean) => {
-        setSelection((current) => {
-            const next = additive && !current.all ? new Set(current.cols) : new Set<string>();
-            toggle(next, key);
-            return { rows: new Set(), cols: next, cells: new Set(), all: false };
-        });
-    }, []);
-
-    const selectCell = useCallback((row: string, key: string, additive: boolean) => {
-        setSelection((current) => {
-            const next = additive && !current.all ? new Set(current.cells) : new Set<string>();
-            toggle(next, cellKey(row, key));
-            return { rows: new Set(), cols: new Set(), cells: next, all: false };
-        });
-    }, []);
-
-    const selectAll = useCallback(() => {
-        setSelection((current) =>
-            current.all ? NO_SELECTION : { rows: new Set(), cols: new Set(), cells: new Set(), all: true },
-        );
-    }, []);
-
     const sorted = useMemo(() => {
         const column = sort && columns.find((c) => c.key === sort.key);
         if (!column?.sortValue) {
@@ -178,6 +174,259 @@ export function DataTable<T>({
         sorted.forEach((row, i) => map.set(rowKey(row), i + 1));
         return map;
     }, [sorted, rowKey]);
+
+    // The on-screen order, which ranges and the arrow keys go by.
+    const rowKeys = useMemo(() => sorted.map(rowKey), [sorted, rowKey]);
+    const rowIndex = useMemo(() => new Map(rowKeys.map((key, i) => [key, i])), [rowKeys]);
+    const colKeys = columns.map((c) => c.key);
+    const colIndex = new Map(colKeys.map((key, i) => [key, i]));
+
+    // Every kind of selection clears the others: clicking a cell drops the previous row,
+    // column or select-all, and that cell becomes the active selection.
+    function single(target: Pos): Selection {
+        return { ...NO_SELECTION, cells: new Set([cellKey(target.row, target.col)]), anchor: target, active: target };
+    }
+
+    // From the anchor to the target. The anchor stays put, so Shift+arrows grow the range and,
+    // going back the other way, shrink it again.
+    function extended(current: Selection, target: Pos, extent: Extent): Selection {
+        const anchor = current.anchor ?? target;
+        const base = { ...NO_SELECTION, anchor, active: target };
+        if (extent === "row") {
+            return { ...base, rows: new Set(span(rowKeys, rowIndex, anchor.row, target.row)) };
+        }
+        if (extent === "col") {
+            return { ...base, cols: new Set(span(colKeys, colIndex, anchor.col, target.col)) };
+        }
+        const cells = new Set<string>();
+        for (const row of span(rowKeys, rowIndex, anchor.row, target.row)) {
+            for (const col of span(colKeys, colIndex, anchor.col, target.col)) {
+                cells.add(cellKey(row, col));
+            }
+        }
+        return { ...base, cells };
+    }
+
+    // Cmd/Ctrl+click: adds to, or takes out of, a selection of the same kind.
+    function toggled(current: Selection, target: Pos, extent: Extent): Selection {
+        const pick = (set: Set<string>, key: string) => {
+            const next = new Set(current.all ? [] : set);
+            toggle(next, key);
+            return next;
+        };
+        const base = { ...NO_SELECTION, anchor: target, active: target };
+        if (extent === "row") {
+            return { ...base, rows: pick(current.rows, target.row) };
+        }
+        if (extent === "col") {
+            return { ...base, cols: pick(current.cols, target.col) };
+        }
+        return { ...base, cells: pick(current.cells, cellKey(target.row, target.col)) };
+    }
+
+    function focusGrid() {
+        wrapRef.current?.focus({ preventScroll: true });
+    }
+
+    // Set while the mouse button is held after pressing a cell or a row number: crossing other
+    // cells then stretches the range to them.
+    const dragging = useRef<Extent | null>(null);
+    useEffect(() => {
+        const release = () => {
+            dragging.current = null;
+        };
+        window.addEventListener("mouseup", release);
+        return () => window.removeEventListener("mouseup", release);
+    }, []);
+
+    // On mousedown, not on click, so a drag can start from the same press.
+    function pressCell(event: MouseEvent<HTMLTableCellElement>, row: string, col: string) {
+        if (event.button !== 0) {
+            return;
+        }
+        const isGutter = col === GUTTER;
+        const extent: Extent = isGutter ? "row" : "cell";
+        const target: Pos = { row, col: isGutter ? (selection.active?.col ?? colKeys[0] ?? "") : col };
+        const shift = event.shiftKey;
+        const additive = event.metaKey || event.ctrlKey;
+        setSelection((current) => {
+            if (shift) {
+                return extended(current, target, extent);
+            }
+            if (additive) {
+                return toggled(current, target, extent);
+            }
+            return isGutter ? { ...NO_SELECTION, rows: new Set([row]), anchor: target, active: target } : single(target);
+        });
+        // A link or a checkbox in a cell keeps its own press: focus goes to it and no drag starts.
+        const interactive = (event.target as HTMLElement).closest("a, button, input, select, textarea, label");
+        if (!interactive) {
+            // No text selection, and focus to the grid, which the copy handler and the keys go by.
+            event.preventDefault();
+            focusGrid();
+            if (!additive) {
+                dragging.current = extent;
+            }
+        }
+    }
+
+    function pickColumn(event: MouseEvent<HTMLButtonElement>, key: string) {
+        const target: Pos = { row: selection.active?.row ?? rowKeys[0] ?? "", col: key };
+        const shift = event.shiftKey;
+        const additive = event.metaKey || event.ctrlKey;
+        setSelection((current) => {
+            if (shift) {
+                return extended(current, target, "col");
+            }
+            if (additive) {
+                return toggled(current, target, "col");
+            }
+            return { ...NO_SELECTION, cols: new Set([key]), anchor: target, active: target };
+        });
+        focusGrid();
+    }
+
+    function selectAll() {
+        setSelection((current) => ({
+            ...NO_SELECTION,
+            all: !current.all,
+            anchor: current.anchor,
+            active: current.active,
+        }));
+        focusGrid();
+    }
+
+    function cellElement(pos: Pos): HTMLElement | null {
+        return (
+            tableRef.current?.querySelector<HTMLElement>(
+                `td[data-row="${CSS.escape(pos.row)}"][data-col="${CSS.escape(pos.col)}"]`,
+            ) ?? null
+        );
+    }
+
+    // The value's text in the peek dialog. A NULL has no text to show.
+    function openCell(pos: Pos) {
+        const column = columns.find((c) => c.key === pos.col);
+        const row = byKey.get(pos.row);
+        const cell = cellElement(pos);
+        const info = column && row !== undefined ? peekInfoOf(column, row, pos.row) : null;
+        if (cell && info) {
+            peek.open(cell, info);
+        }
+    }
+
+    // How many rows one Page Up/Down moves: what fits in the scrolling area, less one row so the
+    // reader keeps a line of context.
+    function pageRows(): number {
+        const wrap = wrapRef.current;
+        const first = tableRef.current?.tBodies[0]?.rows[0];
+        if (!wrap || !first || first.offsetHeight === 0) {
+            return 10;
+        }
+        const visible = Math.min(wrap.clientHeight, window.innerHeight) - (tableRef.current?.tHead?.offsetHeight ?? 0);
+        return Math.max(1, Math.floor(visible / first.offsetHeight) - 1);
+    }
+
+    // Where a navigation key takes the active cell. Cmd/Ctrl with an arrow goes to the edge.
+    function moveTarget(key: string, toEdge: boolean): Pos | null {
+        const lastRow = rowKeys.length - 1;
+        const lastCol = colKeys.length - 1;
+        if (lastRow < 0 || lastCol < 0) {
+            return null;
+        }
+        const from = selection.active;
+        let r = from ? rowIndex.get(from.row) : undefined;
+        let c = from ? colIndex.get(from.col) : undefined;
+        if (r === undefined || c === undefined) {
+            // Nothing active yet: the first key lands on the first cell.
+            return NAVIGATION_KEYS.has(key) ? { row: rowKeys[0], col: colKeys[0] } : null;
+        }
+        switch (key) {
+            case "ArrowUp":
+                r = toEdge ? 0 : r - 1;
+                break;
+            case "ArrowDown":
+                r = toEdge ? lastRow : r + 1;
+                break;
+            case "ArrowLeft":
+                c = toEdge ? 0 : c - 1;
+                break;
+            case "ArrowRight":
+                c = toEdge ? lastCol : c + 1;
+                break;
+            case "Home":
+                if (toEdge) {
+                    r = 0;
+                }
+                c = 0;
+                break;
+            case "End":
+                if (toEdge) {
+                    r = lastRow;
+                }
+                c = lastCol;
+                break;
+            case "PageUp":
+                r -= pageRows();
+                break;
+            case "PageDown":
+                r += pageRows();
+                break;
+            default:
+                return null;
+        }
+        return { row: rowKeys[clamp(r, 0, lastRow)], col: colKeys[clamp(c, 0, lastCol)] };
+    }
+
+    // Only a key pressed on the grid itself: a focused link or checkbox in a cell keeps its keys.
+    const scrollToActive = useRef(false);
+    function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+        if (event.target !== wrapRef.current || event.altKey) {
+            return;
+        }
+        const mod = IS_MAC ? event.metaKey : event.ctrlKey;
+        if (mod && !event.shiftKey && event.key.toLowerCase() === "a") {
+            event.preventDefault();
+            setSelection((current) => ({ ...NO_SELECTION, all: true, anchor: current.anchor, active: current.active }));
+            return;
+        }
+        if (event.key === "Escape") {
+            const any = selection.all || selection.rows.size + selection.cols.size + selection.cells.size > 0;
+            if (any) {
+                // The active cell stays, so the arrows go on from where they were.
+                event.preventDefault();
+                setSelection((current) => ({ ...NO_SELECTION, anchor: current.active, active: current.active }));
+            }
+            return;
+        }
+        if (event.key === "Enter" || event.key === "F2") {
+            if (selection.active) {
+                event.preventDefault();
+                openCell(selection.active);
+            }
+            return;
+        }
+        const target = moveTarget(event.key, mod);
+        if (!target) {
+            return;
+        }
+        event.preventDefault();
+        scrollToActive.current = true;
+        const extend = event.shiftKey;
+        setSelection((current) => (extend ? extended(current, target, extentOf(current)) : single(target)));
+    }
+
+    // A cell the keyboard moved to is brought into view. A clicked one is already there.
+    useLayoutEffect(() => {
+        if (!scrollToActive.current) {
+            return;
+        }
+        scrollToActive.current = false;
+        if (selection.active) {
+            cellElement(selection.active)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selection.active]);
 
     const gutter: Column<T> = {
         key: GUTTER,
@@ -216,10 +465,10 @@ export function DataTable<T>({
             if (!wrapRef.current?.contains(document.activeElement)) {
                 return;
             }
+            // No check for a text selection: the grid has none, and one left elsewhere on the page
+            // does not go away when a cell is pressed, so it would win over the cells just picked.
             const region = buildRegion(selection, columns, sorted, rowKey);
-            // A real text selection on the page wins: the user dragged over something and means
-            // that, not the grid's block selection.
-            if (!region || window.getSelection()?.toString()) {
+            if (!region) {
                 return;
             }
 
@@ -329,6 +578,9 @@ export function DataTable<T>({
         if (!column.sortValue) {
             return;
         }
+        // A rectangle of cells means nothing in the new order: it would come apart into scattered
+        // cells. It shrinks to its active cell. Whole rows and columns stay what they are.
+        setSelection((current) => (current.cells.size > 1 && current.active ? single(current.active) : current));
         setSort((current) =>
             current?.key === column.key
                 ? { key: column.key, desc: !current.desc }
@@ -389,26 +641,44 @@ export function DataTable<T>({
         const column = allColumns.find((c) => c.key === cell.dataset.col);
         const key = cell.dataset.row;
         const row = key === undefined ? undefined : byKey.get(key);
+
+        // A drag in progress stretches the range. No popup meanwhile: it would cover the cells
+        // being swept over.
+        const extent = dragging.current;
+        if (extent && (event.buttons & 1) === 1) {
+            peek.hoverCell(cell, null);
+            if (column && key !== undefined && row !== undefined) {
+                const col = column.key === GUTTER || extent === "row" ? (selection.active?.col ?? column.key) : column.key;
+                if (selection.active?.row !== key || selection.active?.col !== col) {
+                    setSelection((current) => extended(current, { row: key, col }, extent));
+                }
+            }
+            return;
+        }
+
         if (!column || column.key === GUTTER || key === undefined || row === undefined) {
             peek.hoverCell(cell, null);
             return;
         }
-        // The raw value, not what the cell shows: the screen caps long text (see formatCell),
-        // and the popup exists precisely to show the rest. NULL has nothing more to show.
+        peek.hoverCell(cell, peekInfoOf(column, row, key));
+    }
+
+    // The raw value, not what the cell shows: the screen caps long text (see formatCell), and the
+    // popup exists precisely to show the rest. NULL has nothing more to show.
+    function peekInfoOf(column: Column<T>, row: T, key: string): PeekInfo | null {
         const header = copyHeaderOf(column);
         const hasRaw = column.copyValue !== undefined || column.sortValue !== undefined;
         const raw = hasRaw ? copyValueOf(column, row) : undefined;
         if (raw === null) {
-            peek.hoverCell(cell, null);
-            return;
+            return null;
         }
-        peek.hoverCell(cell, {
+        return {
             label: header.name,
             row: position.get(key) ?? 0,
             type: column.copyType,
             note: column.peekNote,
             text: raw === undefined ? undefined : formatCellText(raw, header.typeName),
-        });
+        };
     }
 
     return (
@@ -417,9 +687,10 @@ export function DataTable<T>({
                 className={dense ? "table-wrap dense" : "table-wrap"}
                 ref={wrapRef}
                 // Focusable so that a click in the grid takes focus away from the editor, which is what
-                // the copy handler goes by. Focused explicitly: Safari does not focus a clicked button,
-                // and a click on a plain cell would otherwise leave focus wherever it was.
+                // the copy handler and the keys go by. Focused explicitly: Safari does not focus a
+                // clicked button, and a click on a plain cell would otherwise leave focus wherever it was.
                 tabIndex={-1}
+                onKeyDown={onKeyDown}
                 onClick={() => {
                     const wrap = wrapRef.current;
                     if (wrap && !wrap.contains(document.activeElement)) {
@@ -468,7 +739,7 @@ export function DataTable<T>({
                                                 <button
                                                     type="button"
                                                     className="hname pick"
-                                                    onClick={(e) => selectColumn(column.key, e.metaKey || e.ctrlKey)}
+                                                    onClick={(e) => pickColumn(e, column.key)}
                                                 >
                                                     {column.header}
                                                 </button>
@@ -507,15 +778,18 @@ export function DataTable<T>({
                                 <tr key={key} className={rowSelected ? "selected" : undefined}>
                                     {allColumns.map((column) => {
                                         const isGutter = column.key === GUTTER;
+                                        const isActive =
+                                            !isGutter &&
+                                            selection.active?.row === key &&
+                                            selection.active.col === column.key;
                                         return (
                                             <td
                                                 key={column.key}
                                                 data-row={key}
                                                 data-col={column.key}
-                                                onClick={
-                                                    isGutter
-                                                        ? (e) => selectRow(key, e.metaKey || e.ctrlKey)
-                                                        : (e) => selectCell(key, column.key, e.metaKey || e.ctrlKey)
+                                                onMouseDown={(e) => pressCell(e, key, column.key)}
+                                                onDoubleClick={
+                                                    isGutter ? undefined : () => openCell({ row: key, col: column.key })
                                                 }
                                                 className={[
                                                     column.numeric ? "num" : "",
@@ -528,6 +802,7 @@ export function DataTable<T>({
                                                         : isCellSelected(selection, key, column.key)
                                                           ? "selected"
                                                           : "",
+                                                    isActive ? "active" : "",
                                                 ]
                                                     .filter(Boolean)
                                                     .join(" ")}
@@ -562,6 +837,46 @@ function toggle<T>(set: Set<T>, value: T): void {
     } else {
         set.add(value);
     }
+}
+
+const NAVIGATION_KEYS = new Set([
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+]);
+
+// The keys from a to b in on-screen order, whichever comes first. A key no longer on screen (a
+// sort with a row limit can push it out) leaves just b.
+function span(keys: string[], index: Map<string, number>, a: string, b: string): string[] {
+    const i = index.get(a);
+    const j = index.get(b);
+    if (j === undefined) {
+        return [];
+    }
+    if (i === undefined) {
+        return [b];
+    }
+    return keys.slice(Math.min(i, j), Math.max(i, j) + 1);
+}
+
+// Shift+arrows grow what is already there: a run of rows stays rows, a run of columns stays columns.
+function extentOf(selection: Selection): Extent {
+    if (selection.rows.size > 0) {
+        return "row";
+    }
+    if (selection.cols.size > 0) {
+        return "col";
+    }
+    return "cell";
+}
+
+function clamp(value: number, min: number, max: number): number {
+    return Math.min(max, Math.max(min, value));
 }
 
 function isCellSelected(selection: Selection, row: string, column: string): boolean {
