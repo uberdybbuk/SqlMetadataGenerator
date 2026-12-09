@@ -494,6 +494,13 @@ export function DataTable<T>({
         if (!resizable || !table) {
             return;
         }
+        // Not laid out: a tab in the background is display:none, and every cell there measures 0.
+        // Its rows arrive while another tab is in front, and freezing that answer pinned every
+        // column to MIN_WIDTH. The measurement waits until the grid is on screen; `avail` leaving
+        // 0 is what brings it back here.
+        if (table.getClientRects().length === 0) {
+            return;
+        }
 
         // Measured at max-content, NOT at the table's on-screen width.
         //
@@ -538,7 +545,7 @@ export function DataTable<T>({
         // columnKeys, not allColumns: the column array is rebuilt on every render, and what
         // actually invalidates a measurement is the SET of columns changing, or the rows shown.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [resizable, widths === null, columnKeys, sorted, maxWidth]);
+    }, [resizable, widths === null, columnKeys, sorted, maxWidth, avail === 0]);
 
     // When the columns change (moving to another table) the measurement has to reset.
     const previousKeys = useRef(columnKeys);
