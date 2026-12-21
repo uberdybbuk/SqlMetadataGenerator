@@ -12,7 +12,7 @@ import {
 
 import { type PeekInfo, useCellPeek } from "./CellPeek";
 import { formatCellText } from "./cell";
-import { buildHtml, buildPlainText, type CopyRegion } from "./clipboard";
+import { buildHtml, buildPlainText, type CopyColumn, type CopyRegion } from "./clipboard";
 import { IS_MAC } from "./shortcuts";
 
 // The one grid in the app. Sorting, column widths and selection all live here, so that a header
@@ -48,6 +48,8 @@ export interface Column<T> {
     // The SQL type name, so a pasted cell reads the way it does on screen (dates lose ISO's 'T')
     // and Excel is told what it is holding. See clipboard.ts.
     copyType?: string;
+    // The fractional-second digits of a datetime2/datetimeoffset/time column, read with copyType.
+    copyScale?: number | null;
     render: (row: T) => ReactNode;
     className?: string;
     // A cell class that varies by row (e.g. to paint a NULL cell).
@@ -684,7 +686,7 @@ export function DataTable<T>({
             row: position.get(key) ?? 0,
             type: column.copyType,
             note: column.peekNote,
-            text: raw === undefined ? undefined : formatCellText(raw, header.typeName),
+            text: raw === undefined ? undefined : formatCellText(raw, header.typeName, header.scale),
         };
     }
 
@@ -902,12 +904,13 @@ function copyValueOf<T>(column: Column<T>, row: T): SortValue {
     return read ? read(row) : null;
 }
 
-function copyHeaderOf<T>(column: Column<T>): { name: string; typeName: string } {
+function copyHeaderOf<T>(column: Column<T>): CopyColumn {
     return {
         name: column.title ?? (typeof column.header === "string" ? column.header : column.key),
         // A numeric column with no declared type still copies as a number where Excel can hold it
         // losslessly; everything else travels as text, which is the safe default.
         typeName: column.copyType ?? (column.numeric ? "float" : ""),
+        scale: column.copyScale,
     };
 }
 

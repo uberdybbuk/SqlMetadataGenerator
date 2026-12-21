@@ -159,6 +159,7 @@ function DataTab({
             // exact names to decide how a value is rendered, and "datetime2(7)" misses "datetime2"
             // — which quietly brought the ISO "T" back into every timestamp.
             typeName: column.typeName,
+            scale: meta.scale,
             truncated: column.truncated,
             details: (
                 <>
@@ -184,6 +185,7 @@ function DataTab({
     const queryColumns: ResultColumn[] = (runner.data?.columns ?? []).map((column) => ({
         name: column.name,
         typeName: column.typeName,
+        scale: column.scale,
         truncated: false,
     }));
 

@@ -226,6 +226,8 @@ export interface ObjectDetail {
 export interface QueryColumn {
     name: string;
     typeName: string;
+    // Fractional-second digits of a datetime2, datetimeoffset or time column; null otherwise.
+    scale: number | null;
 }
 
 export interface QueryResult {

@@ -16,7 +16,9 @@ const DATE_ONLY = new Set(["date"]);
 const DATE_TIME = new Set(["datetime", "datetime2", "smalldatetime", "datetimeoffset"]);
 const TIME_ONLY = new Set(["time"]);
 
-export function formatCell(value: unknown, typeName: string): ReactNode {
+// scale is the column's fractional-second digits, for the types that carry one (datetime2,
+// datetimeoffset, time). Unknown, the value is shown with all seven digits it arrived with.
+export function formatCell(value: unknown, typeName: string, scale?: number | null): ReactNode {
     // NULL and an empty string must not look the same on screen: one is "no value", the other
     // is "a value, and it is empty". As in SSMS, NULL is marked with its own colour.
     if (value === null || value === undefined) {
@@ -36,11 +38,11 @@ export function formatCell(value: unknown, typeName: string): ReactNode {
     }
 
     if (DATE_TIME.has(t)) {
-        return splitTimestamp(text);
+        return splitTimestamp(trimToType(text, t, scale));
     }
 
     if (TIME_ONLY.has(t)) {
-        const [main, fraction] = splitFraction(text);
+        const [main, fraction] = splitFraction(trimToType(text, t, scale));
         return (
             <>
                 {main}
@@ -93,6 +95,35 @@ function showFraction(fraction: string): ReactNode {
     return rest ? <span className="sub">{rest}</span> : null;
 }
 
+// The backend writes every DateTime with seven fractional digits ("o"), whatever the column can
+// hold. Showing ".0000000" in a smalldatetime column claims a precision the type does not have, so
+// the fraction is cut to what the type stores, as SSMS does:
+//   smalldatetime -> to the minute, no fraction:  "2026-10-01T00:00:00"
+//   datetime      -> 1/300 s, shown as three digits: ".0066667" -> ".007"
+//   datetime2, datetimeoffset, time -> the column's scale: datetime2(3) ".1230000" -> ".123",
+//                                      datetime2(0) no fraction. A datetimeoffset keeps its offset.
+// Cutting is exact for these: the value has no digits past the scale, the rest are zeros.
+function trimToType(text: string, t: string, scale?: number | null): string {
+    const match = /^(.*\d{2}:\d{2}:\d{2})\.(\d+)(.*)$/.exec(text);
+    if (!match) {
+        return text;
+    }
+    const [, main, digits, offset] = match;
+    if (t === "smalldatetime") {
+        return main;
+    }
+    if (t === "datetime") {
+        // Rounded, not cut: SQL Server stores .007 as 0.0066667 s, and cutting would show .006.
+        // datetime's largest fraction is .997, so rounding never carries into the seconds.
+        const ms = Math.round(Number("0." + digits) * 1000);
+        return `${main}.${String(ms).padStart(3, "0")}`;
+    }
+    if (scale !== undefined && scale !== null && scale < digits.length) {
+        return (scale > 0 ? `${main}.${digits.slice(0, scale)}` : main) + offset;
+    }
+    return text;
+}
+
 // Separates the sub-second part and the time-zone suffix, when there is one.
 function splitFraction(time: string): [string, string] {
     const dot = time.indexOf(".");
@@ -106,7 +137,7 @@ function splitFraction(time: string): [string, string] {
 // It writes what is on screen: the same date format, without ISO's 'T' separator.
 // The one difference is the empty string: the screen shows an "empty" label, but EMPTY goes to
 // the clipboard, otherwise the word "empty" would be pasted into the cell.
-export function formatCellText(value: unknown, typeName: string): string {
+export function formatCellText(value: unknown, typeName: string, scale?: number | null): string {
     if (value === null || value === undefined) {
         return "NULL";
     }
@@ -118,7 +149,10 @@ export function formatCellText(value: unknown, typeName: string): string {
         return text.slice(0, 10);
     }
     if (DATE_TIME.has(t)) {
-        return text.replace("T", " ");
+        return trimToType(text, t, scale).replace("T", " ");
+    }
+    if (TIME_ONLY.has(t)) {
+        return trimToType(text, t, scale);
     }
     return text;
 }

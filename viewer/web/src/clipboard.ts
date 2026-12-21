@@ -49,6 +49,9 @@ function escapeHtml(text: string): string {
 export interface CopyColumn {
     name: string;
     typeName: string;
+    // Fractional-second digits of a datetime2/datetimeoffset/time column, so the paste cuts the
+    // fraction where the screen does.
+    scale?: number | null;
 }
 
 export interface CopyRegion {
@@ -61,12 +64,12 @@ export interface CopyRegion {
 // What is on screen also goes to the clipboard, so the user never sees one date and pastes
 // another. NULL is written out explicitly — in Excel an empty cell and "no value" are not
 // the same thing.
-function asText(value: string | number | boolean | null, typeName: string): string {
-    return formatCellText(value, typeName);
+function asText(value: string | number | boolean | null, column: CopyColumn): string {
+    return formatCellText(value, column.typeName, column.scale);
 }
 
 export function buildPlainText({ columns, rows, includeHeader }: CopyRegion): string {
-    const lines = rows.map((row) => row.map((v, i) => asText(v, columns[i].typeName)).join("\t"));
+    const lines = rows.map((row) => row.map((v, i) => asText(v, columns[i])).join("\t"));
     return (includeHeader ? [columns.map((c) => c.name).join("\t"), ...lines] : lines).join("\n");
 }
 
@@ -81,7 +84,7 @@ export function buildHtml({ columns, rows, includeHeader }: CopyRegion): string 
                 `<tr>${row
                     .map((value, i) => {
                         const style = isSafeNumber(value, columns[i].typeName) ? "" : ` style="${TEXT_FORMAT}"`;
-                        return `<td${style}>${escapeHtml(asText(value, columns[i].typeName))}</td>`;
+                        return `<td${style}>${escapeHtml(asText(value, columns[i]))}</td>`;
                     })
                     .join("")}</tr>`,
         )

@@ -363,15 +363,18 @@ public sealed class DataExplorer(string connectionString) : IDataExplorer
             cmd.CommandTimeout = timeoutSeconds;
             await using var reader = await cmd.ExecuteReaderAsync(ct);
 
+            var schema = reader.GetColumnSchema();
             for (int i = 0; i < reader.FieldCount; i++)
             {
                 string name = reader.GetName(i);
+                string typeName = reader.GetDataTypeName(i);
                 columns.Add(new QueryColumn
                 {
                     // An unnamed expression comes back with an empty name; the position is the
                     // only handle the reader has on it, so that is what the header shows.
                     Name = string.IsNullOrEmpty(name) ? $"(no name {i + 1})" : name,
-                    TypeName = reader.GetDataTypeName(i),
+                    TypeName = typeName,
+                    Scale = HasFractionalScale(typeName) ? schema[i].NumericScale : null,
                 });
             }
 
@@ -695,6 +698,9 @@ public sealed class DataExplorer(string connectionString) : IDataExplorer
                 return new PreviewColumnPlan(name, typeName, false, quoted);
         }
     }
+
+    private static bool HasFractionalScale(string typeName) =>
+        typeName.ToLowerInvariant() is "datetime2" or "datetimeoffset" or "time";
 
     // Value conversion that is safe for JSON. bigint and decimal can exceed JavaScript's safe
     // integer range, so they are turned into text rather than losing precision.

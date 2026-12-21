@@ -116,6 +116,11 @@ public sealed class QueryColumn
 {
     public required string Name { get; init; }
     public required string TypeName { get; init; }
+
+    // The fractional-second digits of a datetime2, datetimeoffset or time column; null for every
+    // other type. Values arrive with seven digits whatever the column holds ("o" format), so the
+    // grid needs this to show a datetime2(3) as ".123" and a datetime2(0) with no fraction.
+    public int? Scale { get; init; }
 }
 
 public sealed class QueryResult

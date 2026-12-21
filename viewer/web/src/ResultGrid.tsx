@@ -16,6 +16,8 @@ import { MOD } from "./shortcuts";
 export interface ResultColumn {
     name: string;
     typeName: string;
+    // Fractional-second digits for datetime2, datetimeoffset and time; see formatCell.
+    scale?: number | null;
     truncated: boolean;
     // Extra information to open on hovering the header; the caller fills it in.
     details?: ReactNode;
@@ -91,7 +93,7 @@ export function ResultGrid({ columns, rows, elapsedMs, messages, limitNote }: Re
         const perRow: Column<FieldRow>[] = Array.from({ length: shownRows }, (_, r) => ({
             key: `row-${r}`,
             header: String(r + 1),
-            render: (field) => formatCell(field.values[r], field.column.typeName),
+            render: (field) => formatCell(field.values[r], field.column.typeName, field.column.scale),
             // No sorting across rows of different types, but the raw value is still what gets
             // copied and what the cell popup shows.
             copyValue: (field) => field.values[r],
@@ -112,6 +114,7 @@ export function ResultGrid({ columns, rows, elapsedMs, messages, limitNote }: Re
         numeric: isNumericType(column.typeName),
         header: column.name,
         copyType: column.typeName,
+        copyScale: column.scale,
         info: (
             <span className="card">
                 <b className="mono">{column.name}</b>
@@ -128,7 +131,7 @@ export function ResultGrid({ columns, rows, elapsedMs, messages, limitNote }: Re
             </span>
         ),
         sortValue: (row) => row.values[i],
-        render: (row) => formatCell(row.values[i], column.typeName),
+        render: (row) => formatCell(row.values[i], column.typeName, column.scale),
         className: isNumericType(column.typeName) ? undefined : "mono",
         // The background of a NULL cell is painted, so "no value" is never confused with "empty value".
         cellClassName: (row) => (row.values[i] === null ? "isnull" : undefined),

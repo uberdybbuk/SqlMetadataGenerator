@@ -28,6 +28,7 @@ export function QueryPage() {
     const columns: ResultColumn[] = (runner.data?.columns ?? []).map((column) => ({
         name: column.name,
         typeName: column.typeName,
+        scale: column.scale,
         truncated: false,
     }));
 
