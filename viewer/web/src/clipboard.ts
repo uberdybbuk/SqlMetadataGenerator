@@ -73,22 +73,59 @@ export function buildPlainText({ columns, rows, includeHeader }: CopyRegion): st
     return (includeHeader ? [columns.map((c) => c.name).join("\t"), ...lines] : lines).join("\n");
 }
 
+// Column widths. Without them Excel gives every pasted column its default width (8.43
+// characters), and since long text is wrapped the rows grow tall instead. Excel reads the width
+// of a column from a <col> element, the same way it writes its own HTML. The width follows the
+// longest text in the column, header included, within limits: a long comment should not push
+// the rest of the sheet off screen.
+const MIN_CHARS = 4;
+const MAX_CHARS = 60;
+// About one character of Excel's default font (Aptos Narrow / Calibri 11), plus cell padding.
+const PX_PER_CHAR = 7;
+const PADDING_PX = 12;
+
+function columnWidthPx(texts: string[]): number {
+    let longest = 0;
+    for (const text of texts) {
+        // A multi-line value is as wide as its longest line.
+        for (const line of text.split(/\r?\n/)) {
+            longest = Math.max(longest, line.length);
+        }
+    }
+    const chars = Math.min(MAX_CHARS, Math.max(MIN_CHARS, longest));
+    return chars * PX_PER_CHAR + PADDING_PX;
+}
+
+// nowrap keeps one value on one line, as in the grid. Excel would otherwise turn on Wrap Text
+// for every pasted cell.
+const NOWRAP = "white-space:nowrap";
+
 export function buildHtml({ columns, rows, includeHeader }: CopyRegion): string {
+    const texts = rows.map((row) => row.map((value, i) => asText(value, columns[i])));
+
+    const cols = columns
+        .map((c, i) => {
+            const px = columnWidthPx([...(includeHeader ? [c.name] : []), ...texts.map((row) => row[i])]);
+            // Excel's own HTML gives both: the attribute in pixels, the style in points.
+            return `<col width="${px}" style="width:${Math.round(px * 0.75)}pt">`;
+        })
+        .join("");
+
     const head = includeHeader
-        ? `<tr>${columns.map((c) => `<th>${escapeHtml(c.name)}</th>`).join("")}</tr>`
+        ? `<tr>${columns.map((c) => `<th style="${NOWRAP}">${escapeHtml(c.name)}</th>`).join("")}</tr>`
         : "";
 
     const body = rows
         .map(
-            (row) =>
+            (row, r) =>
                 `<tr>${row
                     .map((value, i) => {
-                        const style = isSafeNumber(value, columns[i].typeName) ? "" : ` style="${TEXT_FORMAT}"`;
-                        return `<td${style}>${escapeHtml(asText(value, columns[i]))}</td>`;
+                        const format = isSafeNumber(value, columns[i].typeName) ? "" : `${TEXT_FORMAT};`;
+                        return `<td style="${format}${NOWRAP}">${escapeHtml(texts[r][i])}</td>`;
                     })
                     .join("")}</tr>`,
         )
         .join("");
 
-    return `<table>${head}${body}</table>`;
+    return `<table>${cols}${head}${body}</table>`;
 }
