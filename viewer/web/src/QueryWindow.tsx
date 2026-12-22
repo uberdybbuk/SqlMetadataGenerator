@@ -8,16 +8,17 @@ import { useFillHeight } from "./useFillHeight";
 
 const SqlEditor = lazy(() => import("./SqlEditor"));
 
-// The query and its result are one workbench, not two blocks stacked on a scrolling page: reading
-// a result means looking at the query that produced it, and scrolling one out of view to see the
-// other is exactly what a database tool must not make you do. The pair fills the window, and the
-// bar between them is the handle that decides how the height is shared.
+// The query window, as SSMS calls it: the query and its result as one unit, not two blocks stacked
+// on a scrolling page. Reading a result means looking at the query that produced it, and scrolling
+// one out of view to see the other is exactly what a database tool must not make you do. The pair
+// fills the browser window, and the bar between them is the handle that decides how the height is
+// shared.
 const MIN_SHARE = 12;
 const MAX_SHARE = 88;
 const DEFAULT_SHARE = 45;
 const STORE_KEY = "sqlbrowser.querypane.split";
 
-interface QueryPaneProps {
+interface QueryWindowProps {
     // The query to start from. It fills the editor until the user types, and never overwrites what
     // they have written afterwards.
     sql: string;
@@ -31,7 +32,7 @@ interface QueryPaneProps {
     // there is nothing to share against, which leaves the button out entirely rather than
     // showing one that cannot work.
     onShare?: (sql: string) => Promise<string>;
-    // Puts the cursor in the editor when the pane opens. A query tab wants it; a table's data tab,
+    // Puts the cursor in the editor when the window opens. A query tab wants it; a table's data tab,
     // where the query is already written, does not.
     autoFocus?: boolean;
 }
@@ -44,7 +45,7 @@ type ShareState =
     | { kind: "done"; url: string }
     | { kind: "failed"; message: string };
 
-export function QueryPane({ sql, result, onExecute, onCancel, running, onShare, autoFocus }: QueryPaneProps) {
+export function QueryWindow({ sql, result, onExecute, onCancel, running, onShare, autoFocus }: QueryWindowProps) {
     // The tab keeps what was typed here, so the text survives a reload. A tab that has a draft
     // opens on it instead of on the query it was given.
     const tab = useCurrentTab();
@@ -54,7 +55,7 @@ export function QueryPane({ sql, result, onExecute, onCancel, running, onShare, 
 
     const [text, setText] = useState(tab?.draft ?? sql);
     // Once someone has typed, the incoming sql prop stops being an instruction and becomes just
-    // the query this pane happened to open with. The preview's text arrives a moment after the
+    // the query this window happened to open with. The preview's text arrives a moment after the
     // pane mounts, and it must not land on top of a query being written.
     const edited = useRef(tab?.draft !== undefined);
     useEffect(() => {
@@ -80,7 +81,7 @@ export function QueryPane({ sql, result, onExecute, onCancel, running, onShare, 
         tabRef.current?.pin();
     }, []);
     const [share, setShare] = useState(readShare);
-    // The pane reaches the bottom of the window whatever sits above it. Shared with the scripting
+    // The window reaches the bottom of the window whatever sits above it. Shared with the scripting
     // panel, which needs exactly the same measurement.
     const { frame, element: frameElement, height } = useFillHeight();
 
@@ -136,7 +137,7 @@ export function QueryPane({ sql, result, onExecute, onCancel, running, onShare, 
     }, []);
     const runnable = () => (selection.current.trim() !== "" ? selection.current : textRef.current);
 
-    // Cmd/Ctrl+R hides the results and gives the editor the whole height, as in SSMS. Per pane and
+    // Cmd/Ctrl+R hides the results and gives the editor the whole height, as in SSMS. Per window and
     // not remembered: it is a moment's room to write, not a way of working.
     const [resultsHidden, setResultsHidden] = useState(false);
     const toggleResults = useCallback(() => setResultsHidden((hidden) => !hidden), []);
@@ -155,7 +156,7 @@ export function QueryPane({ sql, result, onExecute, onCancel, running, onShare, 
     // "≈", because Option is the layout's alt-graph key. Reading e.key looked right in a synthetic
     // test and did nothing at all under a real keyboard.
     useEffect(() => {
-        // Every open tab keeps its pane mounted. Only the one in front may take the keys.
+        // Every open tab keeps its window mounted. Only the one in front may take the keys.
         if (!active) {
             return;
         }

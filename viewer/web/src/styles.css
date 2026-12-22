@@ -786,7 +786,7 @@ body.resizing {
 }
 
 /* ---- Monaco wrapper ---- */
-/* A fixed height: 14 lines of 19px plus the editor's own 16px of padding. The query pane must
+/* A fixed height: 14 lines of 19px plus the editor's own 16px of padding. The editor pane must
    not resize itself per table — the column count decides how tall the text is, so a pane that
    fits the text jumped by ~200px the moment the preview arrived and shoved the grid down.
    In this database no query is shorter than 12 lines and three quarters of them already reach

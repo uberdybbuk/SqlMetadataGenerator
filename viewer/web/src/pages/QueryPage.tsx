@@ -3,7 +3,7 @@ import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useApi } from "../useApi";
 import { useQueryRunner } from "../useQueryRunner";
-import { QueryPane } from "../QueryPane";
+import { QueryWindow } from "../QueryWindow";
 import { ResultGrid, type ResultColumn } from "../ResultGrid";
 import { shareLinkFor } from "../share";
 
@@ -66,7 +66,7 @@ export function QueryPage() {
 
             {shared.error && <div className="error">{shared.error}</div>}
 
-            <QueryPane
+            <QueryWindow
                 sql={shared.data?.sql ?? handed ?? ""}
                 result={result}
                 onExecute={(text) => runner.run(text)}

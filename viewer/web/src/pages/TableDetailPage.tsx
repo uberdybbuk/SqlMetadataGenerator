@@ -7,7 +7,7 @@ import { formatType, unwrapDefault } from "../format";
 import { DataTable, type Column } from "../DataTable";
 import { Icon } from "../Icon";
 import { ResultGrid, type ResultColumn } from "../ResultGrid";
-import { QueryPane } from "../QueryPane";
+import { QueryWindow } from "../QueryWindow";
 import { shareLinkFor } from "../share";
 import { PivotPanel } from "../pivot/PivotPanel";
 import { useQueryRunner, type QueryRunner } from "../useQueryRunner";
@@ -234,7 +234,7 @@ function DataTab({
     );
 
     return (
-        <QueryPane
+        <QueryWindow
             sql={sql}
             result={result}
             onExecute={(text) => runner.run(text)}

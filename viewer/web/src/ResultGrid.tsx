@@ -58,7 +58,7 @@ export function ResultGrid({ columns, rows, elapsedMs, messages, limitNote }: Re
     // column of its own. For a wide row — a log table with twenty fields — that is the
     // difference between reading a record and scrolling sideways hunting for it.
     const [transposed, setTransposed] = useState(false);
-    // Inside a query pane, the results can make way for the editor.
+    // Inside a query window, the results can make way for the editor.
     const toggleResults = useContext(ResultsToggle);
 
     const gridRows: GridRow[] = useMemo(

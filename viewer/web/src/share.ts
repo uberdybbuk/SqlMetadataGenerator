@@ -14,7 +14,7 @@ export function shareUrl(alias: string, db: string, id: string): string {
     return new URL(path, window.location.origin).toString();
 }
 
-// The callback QueryPane's Share button expects: saves the text and answers with the link.
+// The callback QueryWindow's Share button expects: saves the text and answers with the link.
 export function shareLinkFor(alias: string, db: string) {
     return async (sql: string) => {
         const saved = await api.shareQuery(alias, db, sql);
