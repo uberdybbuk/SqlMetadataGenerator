@@ -95,7 +95,7 @@ export function ServerPage() {
                   key: "created",
                   header: "Created",
                   sortValue: (db: DatabaseInfo) => db.createDate ?? "",
-                  copyType: "datetime2" as const,
+                  copyType: "datetime" as const,
                   render: (db: DatabaseInfo) => (
                       <span className="muted mono" style={{ fontSize: 12 }}>{formatDate(db.createDate)}</span>
                   ),

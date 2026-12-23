@@ -97,8 +97,9 @@ export function ObjectListPage() {
             key: "modified",
             header: "Modified",
             sortValue: (o) => o.modifyDate,
-            copyType: "datetime2",
-            render: (o) => formatCell(o.modifyDate, "datetime2"),
+            // sys.objects.modify_date is a datetime: three fractional digits, not seven.
+            copyType: "datetime",
+            render: (o) => formatCell(o.modifyDate, "datetime"),
         },
     ];
 
