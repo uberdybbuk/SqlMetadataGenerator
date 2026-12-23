@@ -507,3 +507,6 @@ shared-queries/
 
 # Mockups and screenshots prepared while working: shown in the editor, never committed.
 .drafts/
+
+# Script that creates the read-only test login: contains its password.
+/readonly-user.sql
