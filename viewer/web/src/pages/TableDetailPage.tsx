@@ -10,7 +10,7 @@ import { ResultGrid, type ResultColumn } from "../ResultGrid";
 import { QueryWindow } from "../QueryWindow";
 import { shareLinkFor } from "../share";
 import { PivotPanel } from "../pivot/PivotPanel";
-import { useQueryRunner, type QueryRunner } from "../useQueryRunner";
+import { batchNote, resultSetViews, useQueryRunner, type QueryRunner } from "../useQueryRunner";
 import { useFillHeight } from "../useFillHeight";
 
 const SqlEditor = lazy(() => import("../SqlEditor"));
@@ -180,34 +180,25 @@ function DataTab({
         };
     });
 
-    // No details: the info card already prints the name and the type, and a free-form query has
-    // nothing else to say about a column — there is no catalog row behind an expression.
-    const queryColumns: ResultColumn[] = (runner.data?.columns ?? []).map((column) => ({
-        name: column.name,
-        typeName: column.typeName,
-        scale: column.scale,
-        truncated: false,
-    }));
-
     const active = runner.ran
         ? {
               loading: runner.loading,
               error: runner.error,
-              columns: queryColumns,
-              rows: runner.data?.rows ?? [],
+              sets: runner.data ? resultSetViews(runner.data) : [],
               elapsedMs: runner.data?.elapsedMs ?? 0,
               messages: runner.data?.messages ?? [],
-              note: runner.data?.capped ? "stopped at 1000 rows" : undefined,
+              statementError: runner.data?.error ?? null,
+              batchNote: runner.data ? batchNote(runner.data) : undefined,
               has: runner.data !== null,
           }
         : {
               loading: preview.loading,
               error: preview.error,
-              columns: previewColumns,
-              rows: preview.data?.rows ?? [],
+              sets: [{ columns: previewColumns, rows: preview.data?.rows ?? [], limitNote: "limited to 20" }],
               elapsedMs: preview.data?.elapsedMs ?? 0,
               messages: preview.data?.messages ?? [],
-              note: "limited to 20",
+              statementError: null,
+              batchNote: undefined,
               has: preview.data !== null,
           };
 
@@ -219,11 +210,11 @@ function DataTab({
         </div>
     ) : active.has ? (
         <ResultGrid
-            columns={active.columns}
-            rows={active.rows}
+            sets={active.sets}
             elapsedMs={active.elapsedMs}
             messages={active.messages}
-            limitNote={active.note}
+            error={active.statementError}
+            batchNote={active.batchNote}
         />
     ) : (
         <div className="result">

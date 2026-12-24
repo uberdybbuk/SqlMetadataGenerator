@@ -7,10 +7,16 @@ namespace SqlMetadataGenerator.Exploration;
 // promises to only read, and a promise the code does not enforce is a promise waiting to be broken
 // — a connections.json entry pointing at a privileged login should not turn a typo into a DELETE.
 //
-// The rule is deliberately narrow rather than clever: one statement, and it has to start with
-// SELECT or WITH. Anything that writes, changes the server's state, or hands execution to another
-// object is refused by name. A parser would be the thorough answer; a small allow-list of shapes
-// is the honest one, and it fails closed.
+// The rule is deliberately narrow rather than clever: the text has to start with SELECT or WITH,
+// and anything that writes, changes the server's state, or hands execution to another object is
+// refused by name wherever it appears. A parser would be the thorough answer; a small allow-list
+// of shapes is the honest one, and it fails closed.
+//
+// Several SELECTs in one go are allowed, and each comes back as a result set of its own. Where
+// they are separated by semicolons, every part has to start with SELECT or WITH too. T-SQL does
+// not require the semicolon, so two SELECTs on separate lines are a batch as well; without a
+// parser the guard cannot find that boundary, and it does not need to — the forbidden words are
+// checked across the whole text either way.
 public static class QueryGuard
 {
     public const int MaxLength = 20000;
@@ -81,12 +87,16 @@ public static class QueryGuard
             }
         }
 
-        // One statement. A trailing semicolon is fine; a second statement after it is not.
-        int end = bare.IndexOf(';');
-        if (end >= 0 && bare[(end + 1)..].Any(c => !char.IsWhiteSpace(c)))
+        // Every statement a semicolon marks off is held to the same rule as the first. Empty parts
+        // are fine: a trailing semicolon, or the ";WITH" habit, leaves one.
+        foreach (string part in bare.Split(';'))
         {
-            error = "Only one statement can be run at a time.";
-            return false;
+            var partWords = Tokenize(part);
+            if (partWords.Count > 0 && !Starters.Contains(partWords[0]))
+            {
+                error = $"Only SELECT (or WITH ... SELECT) can be run here; a statement starts with '{partWords[0]}'.";
+                return false;
+            }
         }
 
         return true;

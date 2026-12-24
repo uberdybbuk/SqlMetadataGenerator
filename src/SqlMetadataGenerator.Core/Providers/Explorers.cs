@@ -19,7 +19,9 @@ public interface IDataExplorer
     Task<List<ObjectSummary>> ReadObjectsAsync(string kind, CancellationToken ct = default);
     Task<List<TreeEntry>> ReadObjectNamesAsync(CancellationToken ct = default);
     Task<TableFacts?> ReadTableFactsAsync(string schema, string name, CancellationToken ct = default);
-    Task<QueryResult> RunQueryAsync(string sql, int maxRows = 1000, int timeoutSeconds = 30, CancellationToken ct = default);
+    Task<QueryBatchResult> RunBatchAsync(
+        string sql, int maxRowsPerSet = 1000, int maxTotalRows = 5000, int timeoutSeconds = 30,
+        CancellationToken ct = default);
     Task<ObjectDetail?> ReadModuleDefinitionAsync(string schema, string name, CancellationToken ct = default);
     Task<TableShape?> ReadTableShapeAsync(string schema, string name, CancellationToken ct = default);
     Task<PreviewResult> PreviewAsync(TableShape shape, int top, string? where, int timeoutSeconds = 30, CancellationToken ct = default);
@@ -29,6 +31,38 @@ public interface IDataExplorer
     // per engine (TOP versus LIMIT), so it belongs here rather than on a static.
     string BuildPreviewSql(TableShape shape, int top, string? where);
 }
+
+public static class DataExplorerExtensions
+{
+    // For a statement the tool composed itself (the pivot), which always answers with exactly one
+    // result set. A failure partway through is thrown, as it was before batches existed: the
+    // caller has no second set to show beside it.
+    public static async Task<QueryResult> RunQueryAsync(
+        this IDataExplorer explorer, string sql, int maxRows = 1000, int timeoutSeconds = 30,
+        CancellationToken ct = default)
+    {
+        var batch = await explorer.RunBatchAsync(sql, maxRows, maxRows, timeoutSeconds, ct);
+        if (batch.Error is not null)
+        {
+            throw new StatementFailedException(batch.Error);
+        }
+
+        var first = batch.ResultSets.FirstOrDefault();
+        return new QueryResult
+        {
+            Columns = first?.Columns ?? [],
+            Rows = first?.Rows ?? [],
+            Sql = sql,
+            ElapsedMs = batch.ElapsedMs,
+            Messages = batch.Messages,
+            Capped = first?.Capped ?? false,
+        };
+    }
+}
+
+// The server's error, carried on after the reader had already caught it. A DbException, so the
+// endpoints report it the way they report any other SQL error.
+public sealed class StatementFailedException(string message) : System.Data.Common.DbException(message);
 
 // The slice of the metadata reader the web needs. The generator's full reader stays SQL
 // Server-only; this is what browsing and the diagram require.

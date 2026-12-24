@@ -608,12 +608,14 @@ public sealed class PgDataExplorer(string connectionString) : IDataExplorer
         };
     }
 
-    public async Task<QueryResult> RunQueryAsync(
-        string sql, int maxRows = 1000, int timeoutSeconds = 30, CancellationToken ct = default)
+    // Npgsql runs several ;-separated statements in one command and hands back one result set per
+    // statement, so the batch is read the same way as on SQL Server. PostgreSQL's notices are not
+    // collected; Messages stays empty, as it always has here.
+    public async Task<QueryBatchResult> RunBatchAsync(
+        string sql, int maxRowsPerSet = 1000, int maxTotalRows = 5000, int timeoutSeconds = 30,
+        CancellationToken ct = default)
     {
-        var rows = new List<object?[]>();
-        var columns = new List<QueryColumn>();
-        bool capped = false;
+        QueryBatchReader.Outcome outcome;
         var watch = Stopwatch.StartNew();
 
         await using (var conn = await OpenAsync(ct))
@@ -621,36 +623,29 @@ public sealed class PgDataExplorer(string connectionString) : IDataExplorer
             await using var cmd = Db.ReadOnly(Pg, conn, sql);
             cmd.CommandTimeout = timeoutSeconds;
             await using var reader = await cmd.ExecuteReaderAsync(ct);
-            for (int i = 0; i < reader.FieldCount; i++)
-            {
-                columns.Add(new QueryColumn { Name = reader.GetName(i), TypeName = reader.GetDataTypeName(i) });
-            }
-            while (await reader.ReadAsync(ct))
-            {
-                if (rows.Count >= maxRows)
-                {
-                    capped = true;
-                    break;
-                }
-                var values = new object?[reader.FieldCount];
-                for (int i = 0; i < reader.FieldCount; i++)
-                {
-                    values[i] = DataExplorer.FormatValue(reader.IsDBNull(i) ? null : reader.GetValue(i));
-                }
-                rows.Add(values);
-            }
+            outcome = await QueryBatchReader.ReadAsync(reader, DescribeColumns, maxRowsPerSet, maxTotalRows, ct);
         }
         watch.Stop();
 
-        return new QueryResult
+        return new QueryBatchResult
         {
-            Columns = columns,
-            Rows = rows,
+            ResultSets = outcome.ResultSets,
             Sql = sql,
             ElapsedMs = watch.ElapsedMilliseconds,
             Messages = [],
-            Capped = capped,
+            Error = outcome.Error,
+            RowLimitReached = outcome.RowLimitReached,
         };
+    }
+
+    private static List<QueryColumn> DescribeColumns(DbDataReader reader)
+    {
+        var columns = new List<QueryColumn>(reader.FieldCount);
+        for (int i = 0; i < reader.FieldCount; i++)
+        {
+            columns.Add(new QueryColumn { Name = reader.GetName(i), TypeName = reader.GetDataTypeName(i) });
+        }
+        return columns;
     }
 
     public async Task<long> CountAsync(

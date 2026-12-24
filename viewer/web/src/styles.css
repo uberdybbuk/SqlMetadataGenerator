@@ -1185,6 +1185,105 @@ body.row-resizing {
     overflow: auto;
 }
 
+/* ---- Several result sets ---- */
+/* The row count beside "Results 2": quieter than the Messages badge, which is news. */
+.result-tabs .tab .sub {
+    margin-left: 6px;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+/* The stacked/tabs switch, drawn like the tree's flat/by schema switch. Last on the bar but for
+   the hide button, so it does not move under the pointer when Transpose appears beside it. */
+.rset-mode {
+    display: inline-flex;
+    align-self: center;
+    margin-right: 4px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    font-size: 11px;
+    background: var(--panel);
+}
+
+.rset-mode button {
+    border: none;
+    background: none;
+    color: var(--muted);
+    padding: 1px 8px;
+    cursor: pointer;
+    font: inherit;
+}
+
+.rset-mode button.on {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+/* The grids one under the other. A size container, so each grid can be capped at its share of
+   the pane's height (100cqh / number of sets) instead of a share of the browser window. */
+.result-stack {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    container-type: size;
+}
+
+.rset {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.rset-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 4px 2px 10px;
+    background: var(--head);
+    border-bottom: 1px solid var(--head-line);
+    font-size: 11px;
+    font-family: var(--mono);
+}
+
+.rset-head .tool {
+    padding: 1px 10px;
+    font-size: 11px;
+}
+
+/* Higher than the rule above that lets a single grid fill the pane: here every grid shares it.
+   The floor keeps a grid usable when there are many sets in a short pane; the pane scrolls then. */
+.workbench .result-pane .result .rset .table-wrap,
+.result .rset .table-wrap {
+    flex: 0 1 auto;
+    max-height: max(140px, calc(100cqh / var(--sets, 1) - 36px));
+}
+
+/* A statement that failed after earlier ones answered. Above the status bar in both layouts and on
+   both tabs, so it cannot be missed while looking at the sets that did arrive. */
+.result-error {
+    flex: 0 0 auto;
+    padding: 4px 12px;
+    background: var(--danger-soft);
+    border-top: 1px solid var(--danger);
+    color: var(--danger);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.messages .message-error {
+    color: var(--danger);
+}
+
 /* ---- Result grid: fixed widths ---- */
 /* The columns must not spread across the full width; they size to their content and leave space
    on the right. min-width:100% is NOT SET — with it, the spare room in a result with few

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Data.SqlClient;
@@ -327,23 +328,22 @@ public sealed class DataExplorer(string connectionString) : IDataExplorer
         };
     }
 
-    // Runs a statement the user typed. The caller has already put it through QueryGuard; this
-    // method adds the two limits that keep a careless query from taking the tool down with it:
-    // a command timeout, and a cap on the rows read into memory. Beyond the cap the reader simply
-    // stops — the result says so rather than pretending the query returned that many rows.
+    // Runs a batch the user typed. The caller has already put it through QueryGuard; this method
+    // adds the limits that keep a careless batch from taking the tool down with it: a command
+    // timeout, a cap on the rows of each result set, and a cap on the rows of the whole batch.
+    // Beyond a cap the reader stops, and the result says so rather than pretending the query
+    // returned only that many rows.
     //
     // Column metadata comes from the reader's own schema, not the catalog: an arbitrary SELECT can
     // project expressions, joins and aliases that exist nowhere in sys.columns.
-    public async Task<QueryResult> RunQueryAsync(
+    public async Task<QueryBatchResult> RunBatchAsync(
         string sql,
-        int maxRows = 1000,
+        int maxRowsPerSet = 1000,
+        int maxTotalRows = 5000,
         int timeoutSeconds = 30,
         CancellationToken ct = default)
     {
-        var rows = new List<object?[]>();
         var messages = new List<string>();
-        var columns = new List<QueryColumn>();
-        bool capped = false;
 
         await using var conn = await OpenAsync(ct);
 
@@ -357,42 +357,13 @@ public sealed class DataExplorer(string connectionString) : IDataExplorer
 
         conn.InfoMessage += OnInfo;
         var stopwatch = Stopwatch.StartNew();
+        QueryBatchReader.Outcome outcome;
         try
         {
             await using var cmd = ReadOnlyCommand.Create(conn, sql);
             cmd.CommandTimeout = timeoutSeconds;
             await using var reader = await cmd.ExecuteReaderAsync(ct);
-
-            var schema = reader.GetColumnSchema();
-            for (int i = 0; i < reader.FieldCount; i++)
-            {
-                string name = reader.GetName(i);
-                string typeName = reader.GetDataTypeName(i);
-                columns.Add(new QueryColumn
-                {
-                    // An unnamed expression comes back with an empty name; the position is the
-                    // only handle the reader has on it, so that is what the header shows.
-                    Name = string.IsNullOrEmpty(name) ? $"(no name {i + 1})" : name,
-                    TypeName = typeName,
-                    Scale = HasFractionalScale(typeName) ? schema[i].NumericScale : null,
-                });
-            }
-
-            while (await reader.ReadAsync(ct))
-            {
-                if (rows.Count >= maxRows)
-                {
-                    capped = true;
-                    break;
-                }
-
-                var values = new object?[reader.FieldCount];
-                for (int i = 0; i < reader.FieldCount; i++)
-                {
-                    values[i] = FormatValue(reader.IsDBNull(i) ? null : reader.GetValue(i));
-                }
-                rows.Add(values);
-            }
+            outcome = await QueryBatchReader.ReadAsync(reader, DescribeColumns, maxRowsPerSet, maxTotalRows, ct);
         }
         finally
         {
@@ -400,15 +371,35 @@ public sealed class DataExplorer(string connectionString) : IDataExplorer
             conn.InfoMessage -= OnInfo;
         }
 
-        return new QueryResult
+        return new QueryBatchResult
         {
-            Columns = columns,
-            Rows = rows,
+            ResultSets = outcome.ResultSets,
             Sql = sql,
             ElapsedMs = stopwatch.ElapsedMilliseconds,
             Messages = messages,
-            Capped = capped,
+            Error = outcome.Error,
+            RowLimitReached = outcome.RowLimitReached,
         };
+    }
+
+    private static List<QueryColumn> DescribeColumns(DbDataReader reader)
+    {
+        var schema = reader.GetColumnSchema();
+        var columns = new List<QueryColumn>(reader.FieldCount);
+        for (int i = 0; i < reader.FieldCount; i++)
+        {
+            string name = reader.GetName(i);
+            string typeName = reader.GetDataTypeName(i);
+            columns.Add(new QueryColumn
+            {
+                // An unnamed expression comes back with an empty name; the position is the
+                // only handle the reader has on it, so that is what the header shows.
+                Name = string.IsNullOrEmpty(name) ? $"(no name {i + 1})" : name,
+                TypeName = typeName,
+                Scale = HasFractionalScale(typeName) ? schema[i].NumericScale : null,
+            });
+        }
+        return columns;
     }
 
     // The CREATE text of a view, procedure, function or trigger, exactly as the server stores it.

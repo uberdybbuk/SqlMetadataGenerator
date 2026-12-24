@@ -1,14 +1,19 @@
-import { type ReactNode, useContext, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useContext, useMemo, useState } from "react";
 
 import { DataTable, type Column } from "./DataTable";
 import { formatCell, isNumericType } from "./cell";
 import { Icon } from "./Icon";
 import { ResultsToggle } from "./resultsToggle";
+import { setSetting, useSetting } from "./settings";
 import { MOD } from "./shortcuts";
 
 // The general component for showing a query result. Not just for the table preview: free-form
 // queries, WHERE validation and generation reports will all use it later, which is why it knows
 // nothing about tables or schemas — only columns, rows, elapsed time and messages.
+//
+// A batch can answer with several result sets. By default they are stacked one under the other,
+// as in SSMS; the switch above them gives each a tab of its own instead. A single result set
+// looks exactly as it did before batches existed: no numbering, no switch.
 //
 // Selection and copying are NOT here: they belong to DataTable, so that every grid in the app —
 // this one, the column list, the object lists — answers a header click the same way.
@@ -23,25 +28,36 @@ export interface ResultColumn {
     details?: ReactNode;
 }
 
-export interface ResultGridProps {
+type Row = (string | number | boolean | null)[];
+
+// One result set as the grid shows it.
+export interface ResultSetView {
     columns: ResultColumn[];
-    rows: (string | number | boolean | null)[][];
-    elapsedMs: number;
-    messages: string[];
+    rows: Row[];
     // The upper bound to display when the row count is limited (e.g. TOP 20).
     limitNote?: string;
 }
 
+export interface ResultGridProps {
+    sets: ResultSetView[];
+    elapsedMs: number;
+    messages: string[];
+    // A statement that failed after earlier ones had answered. Their sets stay on screen.
+    error?: string | null;
+    // Said once for the whole batch, e.g. that reading stopped at its total row limit.
+    batchNote?: string;
+}
+
 interface GridRow {
     index: number;
-    values: (string | number | boolean | null)[];
+    values: Row;
 }
 
 // One field of the result, read down the page instead of across it.
 interface FieldRow {
     column: ResultColumn;
     index: number;
-    values: (string | number | boolean | null)[];
+    values: Row;
 }
 
 // How many result rows become columns before transposing stops being useful. Past this you are
@@ -49,17 +65,185 @@ interface FieldRow {
 // status bar says how many are shown so the cut is never silent.
 const MAX_TRANSPOSED = 50;
 
-export function ResultGrid({ columns, rows, elapsedMs, messages, limitNote }: ResultGridProps) {
-    const [chosen, setTab] = useState<"results" | "messages">("results");
+export function ResultGrid({ sets, elapsedMs, messages, error, batchNote }: ResultGridProps) {
+    const layout = useSetting("grid.resultSets");
+    const multiple = sets.length > 1;
+    const stacked = multiple && layout === "stacked";
+
+    const [view, setView] = useState<"results" | "messages">("results");
+    const [chosenSet, setChosenSet] = useState(0);
+    // A later run with fewer sets must not leave the tab pointing at one that is gone.
+    const activeSet = Math.min(chosenSet, Math.max(sets.length - 1, 0));
+    const hasMessages = messages.length > 0 || !!error;
     // The Messages tab is there only when the server sent something. A later query without
     // messages takes the screen back to the results instead of to a tab that is gone.
-    const tab = messages.length === 0 ? "results" : chosen;
+    const tab = hasMessages ? view : "results";
+
     // Transposed: the column names run down the first column and each result row becomes a
     // column of its own. For a wide row — a log table with twenty fields — that is the
-    // difference between reading a record and scrolling sideways hunting for it.
-    const [transposed, setTransposed] = useState(false);
+    // difference between reading a record and scrolling sideways hunting for it. Kept per set:
+    // one wide row beside a long list is the usual reason to transpose only one of them.
+    const [transposed, setTransposed] = useState<Record<number, boolean>>({});
+    const toggleTranspose = (index: number) => setTransposed((t) => ({ ...t, [index]: !t[index] }));
+
     // Inside a query window, the results can make way for the editor.
     const toggleResults = useContext(ResultsToggle);
+
+    const current = sets[activeSet];
+    const totalRows = sets.reduce((sum, set) => sum + set.rows.length, 0);
+
+    return (
+        <div className="result">
+            <div className="result-tabs">
+                {multiple && !stacked ? (
+                    sets.map((set, i) => (
+                        <button
+                            key={i}
+                            className="tab"
+                            aria-selected={tab === "results" && i === activeSet}
+                            onClick={() => {
+                                setChosenSet(i);
+                                setView("results");
+                            }}
+                        >
+                            Results {i + 1}
+                            <span className="sub">{set.rows.length}</span>
+                        </button>
+                    ))
+                ) : (
+                    <button className="tab" aria-selected={tab === "results"} onClick={() => setView("results")}>
+                        Results
+                        {multiple && <span className="sub">{sets.length}</span>}
+                    </button>
+                )}
+                {hasMessages && (
+                    <button className="tab" aria-selected={tab === "messages"} onClick={() => setView("messages")}>
+                        Messages<span className="count">{messages.length + (error ? 1 : 0)}</span>
+                    </button>
+                )}
+                <span className="grow" />
+                {!stacked && (
+                    <button
+                        className="tool"
+                        aria-pressed={!!transposed[activeSet]}
+                        onClick={() => toggleTranspose(activeSet)}
+                        disabled={tab !== "results" || !current || current.rows.length === 0}
+                        title="Show the column names down the page and each row as a column"
+                    >
+                        Transpose
+                    </button>
+                )}
+                {multiple && (
+                    <div className="rset-mode" role="group" aria-label="Result sets">
+                        <button
+                            type="button"
+                            className={stacked ? "on" : ""}
+                            onClick={() => setSetting("grid.resultSets", "stacked")}
+                            title="Show the result sets one under the other"
+                        >
+                            stacked
+                        </button>
+                        <button
+                            type="button"
+                            className={stacked ? "" : "on"}
+                            onClick={() => setSetting("grid.resultSets", "tabs")}
+                            title="Give each result set a tab of its own"
+                        >
+                            tabs
+                        </button>
+                    </div>
+                )}
+                {toggleResults && (
+                    <button className="icon-button" onClick={toggleResults} title={`Hide the results (${MOD}R)`}>
+                        <Icon name="panel-bottom-close" />
+                    </button>
+                )}
+            </div>
+
+            {tab === "messages" ? (
+                <div className="messages">
+                    {messages.map((message, i) => (
+                        <div key={i}>{message}</div>
+                    ))}
+                    {error && <div className="message-error">{error}</div>}
+                </div>
+            ) : sets.length === 0 ? (
+                <div className="empty-note">The query returned no result set.</div>
+            ) : stacked ? (
+                // Each grid gets an equal share of the pane at most, so three big sets all show a
+                // screenful of their rows; a small one takes only what it needs and the rest move
+                // up. The pane scrolls when they do not fit.
+                <div className="result-stack" style={{ "--sets": sets.length } as CSSProperties}>
+                    {sets.map((set, i) => (
+                        <div className="rset" key={i}>
+                            <div className="rset-head">
+                                <b>{i + 1}</b>
+                                <span className="muted">
+                                    {describe(set)}
+                                    {transposed[i] && set.rows.length > MAX_TRANSPOSED && ` · transposed: first ${MAX_TRANSPOSED} rows`}
+                                </span>
+                                <span className="grow" />
+                                <button
+                                    className="tool"
+                                    aria-pressed={!!transposed[i]}
+                                    onClick={() => toggleTranspose(i)}
+                                    disabled={set.rows.length === 0}
+                                    title="Show the column names down the page and each row as a column"
+                                >
+                                    Transpose
+                                </button>
+                            </div>
+                            <SetTable set={set} transposed={!!transposed[i]} />
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <SetTable key={activeSet} set={current} transposed={!!transposed[activeSet]} />
+            )}
+
+            {error && (
+                <div className="result-error" title={error}>
+                    A later statement failed: {error}
+                </div>
+            )}
+
+            <div className="status">
+                {stacked ? (
+                    <span>
+                        {sets.length} result sets · {totalRows} {totalRows === 1 ? "row" : "rows"}
+                        {batchNote && <span className="muted"> · {batchNote}</span>}
+                    </span>
+                ) : (
+                    <>
+                        <span>
+                            {current?.rows.length ?? 0} {current?.rows.length === 1 ? "row" : "rows"}
+                            {current?.limitNote && <span className="muted"> · {current.limitNote}</span>}
+                        </span>
+                        <span>
+                            {current?.columns.length ?? 0} {current?.columns.length === 1 ? "column" : "columns"}
+                        </span>
+                        {current && transposed[activeSet] && current.rows.length > MAX_TRANSPOSED && (
+                            <span className="muted">transposed: first {MAX_TRANSPOSED} rows</span>
+                        )}
+                        {batchNote && <span className="muted">{batchNote}</span>}
+                    </>
+                )}
+                <span className="grow" />
+                <span title="Time from sending the command to reading the last row">{elapsedMs} ms</span>
+            </div>
+        </div>
+    );
+}
+
+function describe(set: ResultSetView): string {
+    const rows = `${set.rows.length} ${set.rows.length === 1 ? "row" : "rows"}`;
+    const columns = `${set.columns.length} ${set.columns.length === 1 ? "column" : "columns"}`;
+    return [rows, columns, set.limitNote].filter(Boolean).join(" · ");
+}
+
+// One result set's grid, straight or transposed.
+function SetTable({ set, transposed }: { set: ResultSetView; transposed: boolean }) {
+    const { columns, rows } = set;
 
     const gridRows: GridRow[] = useMemo(
         () => rows.map((values, index) => ({ index, values })),
@@ -138,78 +322,25 @@ export function ResultGrid({ columns, rows, elapsedMs, messages, limitNote }: Re
         peekNote: column.truncated ? "Truncated to 256 characters for this preview." : undefined,
     }));
 
-    return (
-        <div className="result">
-            <div className="result-tabs">
-                <button className="tab" aria-selected={tab === "results"} onClick={() => setTab("results")}>
-                    Results
-                </button>
-                {messages.length > 0 && (
-                    <button className="tab" aria-selected={tab === "messages"} onClick={() => setTab("messages")}>
-                        Messages<span className="count">{messages.length}</span>
-                    </button>
-                )}
-                <span className="grow" />
-                <button
-                    className="tool"
-                    aria-pressed={transposed}
-                    onClick={() => setTransposed((on) => !on)}
-                    disabled={tab !== "results" || rows.length === 0}
-                    title="Show the column names down the page and each row as a column"
-                >
-                    Transpose
-                </button>
-                {toggleResults && (
-                    <button className="icon-button" onClick={toggleResults} title={`Hide the results (${MOD}R)`}>
-                        <Icon name="panel-bottom-close" />
-                    </button>
-                )}
-            </div>
-
-            {tab === "results" ? (
-                transposed ? (
-                    <DataTable
-                        columns={transposedColumns}
-                        rows={fieldRows}
-                        rowKey={(row) => String(row.index)}
-                        dense
-                        resizable
-                        emptyNote="The query returned no rows."
-                    />
-                ) : (
-                    // The headers show even when no rows came back: which columns were queried is
-                    // information independent of the result being empty.
-                    <DataTable
-                        columns={dataColumns}
-                        rows={gridRows}
-                        rowKey={(row) => String(row.index)}
-                        dense
-                        resizable
-                        emptyNote="The query returned no rows."
-                    />
-                )
-            ) : (
-                <div className="messages">
-                    {messages.map((message, i) => (
-                        <div key={i}>{message}</div>
-                    ))}
-                </div>
-            )}
-
-            <div className="status">
-                <span>
-                    {rows.length} {rows.length === 1 ? "row" : "rows"}
-                    {limitNote && <span className="muted"> · {limitNote}</span>}
-                </span>
-                <span>
-                    {columns.length} {columns.length === 1 ? "column" : "columns"}
-                </span>
-                {transposed && shownRows < rows.length && (
-                    <span className="muted">transposed: first {shownRows} rows</span>
-                )}
-                <span className="grow" />
-                <span title="Time from sending the command to reading the last row">{elapsedMs} ms</span>
-            </div>
-        </div>
+    return transposed ? (
+        <DataTable
+            columns={transposedColumns}
+            rows={fieldRows}
+            rowKey={(row) => String(row.index)}
+            dense
+            resizable
+            emptyNote="The query returned no rows."
+        />
+    ) : (
+        // The headers show even when no rows came back: which columns were queried is
+        // information independent of the result being empty.
+        <DataTable
+            columns={dataColumns}
+            rows={gridRows}
+            rowKey={(row) => String(row.index)}
+            dense
+            resizable
+            emptyNote="The query returned no rows."
+        />
     );
 }

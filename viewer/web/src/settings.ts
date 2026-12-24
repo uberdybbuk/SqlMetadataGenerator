@@ -118,6 +118,19 @@ export const SETTINGS = [
         default: true,
     },
     {
+        id: "grid.resultSets",
+        section: "Result Grid",
+        title: "Multiple Result Sets",
+        description:
+            "How a query that returns more than one result set is shown. Stacked puts the grids one under the other, as SSMS does. Tabs gives each one a tab of its own and the whole height. The switch above the results changes the same setting.",
+        kind: "choice",
+        options: [
+            { value: "stacked", label: "Stacked" },
+            { value: "tabs", label: "Tabs" },
+        ],
+        default: "stacked",
+    },
+    {
         id: "lists.tables.sort",
         section: "Lists › Tables",
         title: "Default Sort",

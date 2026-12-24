@@ -230,15 +230,24 @@ export interface QueryColumn {
     scale: number | null;
 }
 
-export interface QueryResult {
+export interface QueryResultSet {
     columns: QueryColumn[];
     // The same shape a preview returns: the server formats every value before it is serialised.
     rows: (string | number | boolean | null)[][];
+    // True when this set had more rows than were read.
+    capped: boolean;
+}
+
+// Every result set a batch produced, in the order the server sent them.
+export interface QueryResult {
+    resultSets: QueryResultSet[];
     sql: string;
     elapsedMs: number;
     messages: string[];
-    // True when the reader stopped at the row cap; there were more rows to read.
-    capped: boolean;
+    // A statement that failed after earlier ones had answered; their sets are still above.
+    error: string | null;
+    // Reading stopped at the batch's total row limit, so later result sets were not read.
+    rowLimitReached: boolean;
 }
 
 export interface DatabaseOverview {

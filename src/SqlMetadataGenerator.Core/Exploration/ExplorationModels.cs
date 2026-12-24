@@ -134,6 +134,37 @@ public sealed class QueryResult
     public required bool Capped { get; init; }
 }
 
+// One result set of a batch the user typed. A batch of three SELECTs answers with three of these,
+// in the order the server sent them.
+public sealed class QueryResultSet
+{
+    public required List<QueryColumn> Columns { get; init; }
+    public required List<object?[]> Rows { get; init; }
+    // True when this set had more rows than were read: it hit the per-set cap, or the batch's
+    // total ran out in the middle of it.
+    public required bool Capped { get; init; }
+}
+
+// What the query window gets back: every result set the batch produced, and what the server said
+// along the way.
+public sealed class QueryBatchResult
+{
+    public required List<QueryResultSet> ResultSets { get; init; }
+    public required string Sql { get; init; }
+    public required long ElapsedMs { get; init; }
+    public required List<string> Messages { get; init; }
+
+    // A statement that failed AFTER earlier ones had already answered. Their result sets are
+    // kept, as in SSMS: throwing them away because the fourth statement had a typo would lose
+    // what the first three said. A batch that fails before any result set is still an error
+    // response, not this.
+    public string? Error { get; init; }
+
+    // Reading stopped because the batch reached its total row limit. Result sets after that
+    // point were not read, so the screen must not suggest the batch ended there.
+    public required bool RowLimitReached { get; init; }
+}
+
 // One object's DDL, for the detail page. Definition is the server's own CREATE text for anything
 // backed by sys.sql_modules; for synonyms, sequences and table types the catalog stores the parts
 // rather than a statement, so the Scripting layer composes one and Generated says so — the reader

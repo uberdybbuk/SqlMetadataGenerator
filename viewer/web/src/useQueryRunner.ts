@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, type QueryResult } from "./api";
+import type { ResultSetView } from "./ResultGrid";
 import { useCurrentTab } from "./tabs/TabStore";
 
 export interface QueryRunner {
@@ -102,4 +103,25 @@ export function useQueryRunner(alias: string, db: string): QueryRunner {
     }, [setBusy, state.loading]);
 
     return { ...state, run, cancel };
+}
+
+// A batch's answer as the grid takes it. No column details: the info card already prints the name
+// and the type, and a free-form query has nothing else to say about a column — there is no
+// catalog row behind an expression.
+export function resultSetViews(data: QueryResult): ResultSetView[] {
+    return data.resultSets.map((set) => ({
+        columns: set.columns.map((column) => ({
+            name: column.name,
+            typeName: column.typeName,
+            scale: column.scale,
+            truncated: false,
+        })),
+        rows: set.rows,
+        limitNote: set.capped ? (data.rowLimitReached ? "stopped at the batch limit" : "stopped at 1000 rows") : undefined,
+    }));
+}
+
+// Said once under the grids when the batch was cut short.
+export function batchNote(data: QueryResult): string | undefined {
+    return data.rowLimitReached ? "stopped at 5000 rows in total, later result sets were not read" : undefined;
 }

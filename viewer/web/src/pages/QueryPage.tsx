@@ -2,9 +2,9 @@ import { useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { api } from "../api";
 import { useApi } from "../useApi";
-import { useQueryRunner } from "../useQueryRunner";
+import { batchNote, resultSetViews, useQueryRunner } from "../useQueryRunner";
 import { QueryWindow } from "../QueryWindow";
-import { ResultGrid, type ResultColumn } from "../ResultGrid";
+import { ResultGrid } from "../ResultGrid";
 import { shareLinkFor } from "../share";
 
 // A query on its own, not hanging off a table.
@@ -25,13 +25,6 @@ export function QueryPage() {
     const shared = useApi(() => api.sharedQuery(sharedId ?? ""), [sharedId], sharedId !== null);
     const runner = useQueryRunner(alias, db);
 
-    const columns: ResultColumn[] = (runner.data?.columns ?? []).map((column) => ({
-        name: column.name,
-        typeName: column.typeName,
-        scale: column.scale,
-        truncated: false,
-    }));
-
     const result = runner.error ? (
         <div className="error">{runner.error}</div>
     ) : runner.loading ? (
@@ -40,11 +33,11 @@ export function QueryPage() {
         </div>
     ) : runner.data ? (
         <ResultGrid
-            columns={columns}
-            rows={runner.data.rows}
+            sets={resultSetViews(runner.data)}
             elapsedMs={runner.data.elapsedMs}
             messages={runner.data.messages}
-            limitNote={runner.data.capped ? "stopped at 1000 rows" : undefined}
+            error={runner.data.error}
+            batchNote={batchNote(runner.data)}
         />
     ) : (
         <div className="result">

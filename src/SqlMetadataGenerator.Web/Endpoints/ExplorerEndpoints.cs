@@ -24,6 +24,10 @@ internal static class ExplorerEndpoints
     // place to put a million rows, and the connection should not be held open while they arrive.
     private const int DefaultMaxRows = 1000;
 
+    // How many rows a whole batch returns, across all its result sets. Without it, ten copies of
+    // SELECT * FROM a big table would hold ten times the per-set limit in memory.
+    private const int MaxBatchRows = 5000;
+
     public static void MapExplorerEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api");
@@ -226,11 +230,12 @@ internal static class ExplorerEndpoints
                 return Results.Ok(await scope.Explorer.PreviewAsync(shape, capped, where, ct: ct));
             }));
 
-        // A statement the user typed. POST because a query does not belong in a URL, and because
+        // A batch the user typed. POST because a query does not belong in a URL, and because
         // running one is not something a link should be able to do on its own.
         //
-        // Two things stand between the text and the server: QueryGuard, which only lets a single
-        // SELECT through, and the login itself, which is the protection that actually matters.
+        // Two things stand between the text and the server: QueryGuard, which only lets SELECTs
+        // through, and the login itself, which is the protection that actually matters. Every
+        // result set the batch produces comes back, in order.
         // A syntax error comes back as 400 with the server's own message — the person writing the
         // query needs to read it.
         api.MapPost("/servers/{alias}/databases/{db}/query",
@@ -242,8 +247,8 @@ internal static class ExplorerEndpoints
                     return BadRequest(guardError!);
                 }
 
-                int rows = Math.Clamp(body.MaxRows ?? DefaultMaxRows, 1, 5000);
-                return Results.Ok(await scope.Explorer.RunQueryAsync(body.Sql!, rows, ct: ct));
+                int rows = Math.Clamp(body.MaxRows ?? DefaultMaxRows, 1, MaxBatchRows);
+                return Results.Ok(await scope.Explorer.RunBatchAsync(body.Sql!, rows, MaxBatchRows, ct: ct));
             }));
 
         // "Validate & Count": tests the WHERE syntactically and returns the number of matching rows.
