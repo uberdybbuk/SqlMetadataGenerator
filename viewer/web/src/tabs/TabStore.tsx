@@ -167,9 +167,8 @@ export interface TabsApi {
     activeId: string | null;
     active: Tab | undefined;
     busy: ReadonlySet<string>;
-    isDirty: (id: string) => boolean;
     activate: (id: string) => void;
-    // Closes without asking. Whoever lets a person close a tab asks first when isDirty says so.
+    // Closes without asking. The SQL typed in a tab goes with it.
     close: (id: string, then?: string) => void;
     pin: (id: string) => void;
     // Moves a tab so that it ends up in front of the tab at `before` in the current order, or
@@ -307,13 +306,6 @@ export function TabsProvider({ children }: { children: ReactNode }) {
         });
     }, []);
 
-    // Which tabs HAVE a draft, as a value that only changes when that set changes. Typing changes
-    // the draft on every keystroke, and if that reached the context, every open tab and the tree
-    // would re-render with each letter.
-    const dirtyKey = Object.keys(store.drafts).sort().join("\n");
-    const dirty = useMemo(() => new Set(dirtyKey.split("\n").filter(Boolean)), [dirtyKey]);
-    const isDirty = useCallback((id: string) => dirty.has(id), [dirty]);
-
     // Closing or reloading the page asks nothing: every tab and its SQL comes back on the next
     // visit. That only holds if the last keystrokes are written, and the 300 ms save above may not
     // have run yet, so the tabs are saved as the page goes.
@@ -329,7 +321,6 @@ export function TabsProvider({ children }: { children: ReactNode }) {
             activeId: store.activeId,
             active: store.tabs.find((t) => t.id === store.activeId),
             busy,
-            isDirty,
             activate,
             close,
             pin,
@@ -339,7 +330,7 @@ export function TabsProvider({ children }: { children: ReactNode }) {
             setDraft,
             setBusy,
         }),
-        [store.tabs, store.activeId, busy, isDirty, activate, close, pin, move, rename, draft, setDraft, setBusy],
+        [store.tabs, store.activeId, busy, activate, close, pin, move, rename, draft, setDraft, setBusy],
     );
 
     return <TabsContext.Provider value={value}>{children}</TabsContext.Provider>;

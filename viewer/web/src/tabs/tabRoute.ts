@@ -78,6 +78,9 @@ export function describeRoute(pathname: string): TabRoute {
     if (!db) {
         return { key: serverBase, title: alias, icon: "server", alias };
     }
+    if (db === "_history") {
+        return { key: `${serverBase}/_history`, title: "History", icon: "history", alias };
+    }
 
     const dbBase = `${serverBase}/${enc(db)}`;
     const inDb = { alias, db };

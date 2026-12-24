@@ -1,5 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useParams } from "react-router-dom";
 
+import { HistoryPanel } from "./HistoryPanel";
 import { Icon } from "./Icon";
 import { ResultsToggle } from "./resultsToggle";
 import { isModKey, MOD } from "./shortcuts";
@@ -17,6 +19,9 @@ const MIN_SHARE = 12;
 const MAX_SHARE = 88;
 const DEFAULT_SHARE = 45;
 const STORE_KEY = "sqlbrowser.querypane.split";
+// Whether the history panel is open. One setting for every query window: someone who keeps it
+// open wants it in the next tab too.
+const HISTORY_KEY = "sqlbrowser.history.panel";
 
 interface QueryWindowProps {
     // The query to start from. It fills the editor until the user types, and never overwrites what
@@ -83,16 +88,19 @@ export function QueryWindow({ sql, result, onExecute, onCancel, running, onShare
     const [share, setShare] = useState(readShare);
     // The window reaches the bottom of the window whatever sits above it. Shared with the scripting
     // panel, which needs exactly the same measurement.
-    const { frame, element: frameElement, height } = useFillHeight();
+    const { frame, height } = useFillHeight();
 
     // The editor pane, measured during a drag. The share sizes THIS element, and it does not
     // start at the top of the frame — the toolbar is above it. Measuring from the frame instead
     // put the handle a toolbar's height below the cursor (40px here) the moment the drag began.
     const editorPane = useRef<HTMLDivElement>(null);
+    // The column the editor and the results share. The share is a part of ITS height: the history
+    // panel sits beside it, the toolbar above it.
+    const mainColumn = useRef<HTMLDivElement>(null);
 
     const startDrag = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
         event.preventDefault();
-        const el = frameElement;
+        const el = mainColumn.current;
         const pane = editorPane.current;
         if (!el || !pane) {
             return;
@@ -114,7 +122,7 @@ export function QueryWindow({ sql, result, onExecute, onCancel, running, onShare
         document.addEventListener("mousemove", onMove);
         document.addEventListener("mouseup", onUp);
         document.body.classList.add("row-resizing");
-    }, [frameElement]);
+    }, []);
 
     // Remembered per browser: a split is a working preference, and having to drag it back on every
     // table would make the handle a chore rather than a convenience.
@@ -183,6 +191,25 @@ export function QueryWindow({ sql, result, onExecute, onCancel, running, onShare
         return () => window.removeEventListener("keydown", onKey, true);
     }, [onCancel, running, active, toggleResults]);
 
+    const { alias = "" } = useParams();
+    const [historyOpen, setHistoryOpen] = useState(readHistoryOpen);
+    const toggleHistory = (open: boolean) => {
+        setHistoryOpen(open);
+        try {
+            localStorage.setItem(HISTORY_KEY, open ? "1" : "0");
+        } catch {
+            // Only the next window's starting state is lost.
+        }
+    };
+    // An entry from the history replaces the editor's text, as typing it would: the tab keeps it.
+    // The editor ignores a new value while it has the focus (it would be its own echo), and a
+    // click in the panel does not take the focus away. A new key tells it this text is new.
+    const [historyLoads, setHistoryLoads] = useState(0);
+    const applyFromHistory = (sql: string) => {
+        setHistoryLoads((n) => n + 1);
+        onEdit(sql);
+    };
+
     const [shared, setShared] = useState<ShareState>({ kind: "idle" });
     // A link made from an older version of the text would be a quiet lie, so editing clears it.
     useEffect(() => setShared({ kind: "idle" }), [text]);
@@ -249,6 +276,16 @@ export function QueryWindow({ sql, result, onExecute, onCancel, running, onShare
                         <span className="tool-hint">running…</span>
                     </>
                 )}
+                <button
+                    type="button"
+                    className="tool qtoolbar-end"
+                    aria-pressed={historyOpen}
+                    onClick={() => toggleHistory(!historyOpen)}
+                    title={historyOpen ? "Hide this tab's query history" : "Show this tab's query history"}
+                >
+                    <Icon name="history" size={14} />
+                    History
+                </button>
             </div>
 
             {shared.kind === "done" && (
@@ -258,47 +295,68 @@ export function QueryWindow({ sql, result, onExecute, onCancel, running, onShare
                 </div>
             )}
             {shared.kind === "failed" && <div className="error">{shared.message}</div>}
-            <div
-                className={resultsHidden ? "pane editor-pane full" : "pane editor-pane"}
-                ref={editorPane}
-                style={resultsHidden ? undefined : { height: `${share}%` }}
-            >
-                <Suspense fallback={<div className="editor-placeholder" />}>
-                    <SqlEditor
-                        value={text}
-                        readOnly={false}
-                        onChange={onEdit}
-                        onExecute={() => executeRef.current(runnable())}
-                        onSelection={onSelection}
-                        // Only in the tab in front: tabs brought back after a reload all open at
-                        // once, and the keyboard belongs to the one you see.
-                        autoFocus={autoFocus && active}
-                    />
-                </Suspense>
-            </div>
-            {resultsHidden ? (
-                <div className="results-hidden">
-                    <button type="button" className="tool" onClick={toggleResults} title={`Show the results (${MOD}R)`}>
-                        <Icon name="panel-bottom-open" label="" aria-hidden />
-                        Show results
-                    </button>
-                </div>
-            ) : (
-                <>
+            <div className="qbody">
+                <div className="qmain" ref={mainColumn}>
                     <div
-                        className="splitter"
-                        onMouseDown={startDrag}
-                        role="separator"
-                        aria-orientation="horizontal"
-                        aria-label="Resize query and results"
-                    />
-                    <div className="pane result-pane">
-                        <ResultsToggle.Provider value={toggleResults}>{result}</ResultsToggle.Provider>
+                        className={resultsHidden ? "pane editor-pane full" : "pane editor-pane"}
+                        ref={editorPane}
+                        style={resultsHidden ? undefined : { height: `${share}%` }}
+                    >
+                        <Suspense fallback={<div className="editor-placeholder" />}>
+                            <SqlEditor
+                                value={text}
+                                readOnly={false}
+                                onChange={onEdit}
+                                onExecute={() => executeRef.current(runnable())}
+                                onSelection={onSelection}
+                                valueKey={historyLoads === 0 ? undefined : `history-${historyLoads}`}
+                                // Only in the tab in front: tabs brought back after a reload all open at
+                                // once, and the keyboard belongs to the one you see.
+                                autoFocus={autoFocus && active}
+                            />
+                        </Suspense>
                     </div>
-                </>
-            )}
+                    {resultsHidden ? (
+                        <div className="results-hidden">
+                            <button type="button" className="tool" onClick={toggleResults} title={`Show the results (${MOD}R)`}>
+                                <Icon name="panel-bottom-open" label="" aria-hidden />
+                                Show results
+                            </button>
+                        </div>
+                    ) : (
+                        <>
+                            <div
+                                className="splitter"
+                                onMouseDown={startDrag}
+                                role="separator"
+                                aria-orientation="horizontal"
+                                aria-label="Resize query and results"
+                            />
+                            <div className="pane result-pane">
+                                <ResultsToggle.Provider value={toggleResults}>{result}</ResultsToggle.Provider>
+                            </div>
+                        </>
+                    )}
+                </div>
+                {historyOpen && (
+                    <HistoryPanel
+                        tabId={tab?.id ?? null}
+                        alias={alias}
+                        onUse={applyFromHistory}
+                        onClose={() => toggleHistory(false)}
+                    />
+                )}
+            </div>
         </div>
     );
+}
+
+function readHistoryOpen(): boolean {
+    try {
+        return localStorage.getItem(HISTORY_KEY) === "1";
+    } catch {
+        return false;
+    }
 }
 
 function readShare(): number {

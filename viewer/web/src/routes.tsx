@@ -7,6 +7,7 @@ import { DatabasePage } from "./pages/DatabasePage";
 import { TableListPage } from "./pages/TableListPage";
 import { TableDetailPage } from "./pages/TableDetailPage";
 import { QueryPage } from "./pages/QueryPage";
+import { HistoryPage } from "./pages/HistoryPage";
 import { ObjectListPage, SchemaListPage } from "./pages/ObjectListPage";
 import { ObjectDetailPage } from "./pages/ObjectDetailPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -24,6 +25,8 @@ export function AppRoutes({ location }: { location: Partial<Location> & { pathna
             <Route path="_connections/:alias/edit" element={<ConnectionFormPage />} />
             <Route path="_settings" element={<SettingsPage />} />
             <Route path=":alias" element={<ServerPage />} />
+            {/* Before :alias/:db, which would otherwise take "_history" for a database name. */}
+            <Route path=":alias/_history" element={<HistoryPage />} />
             {/* Scripting is nested rather than a sibling: a nested route keeps the
                 parent mounted, so moving between the two modes does not throw away the
                 script set you have built. The element is null because DatabasePage draws

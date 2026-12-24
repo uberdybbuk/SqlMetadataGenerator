@@ -232,39 +232,13 @@ a:hover {
 }
 
 .tab:hover .tab-close,
-.tab.active .tab-close,
-.tab.dirty .tab-close {
+.tab.active .tab-close {
     visibility: visible;
 }
 
 .tab-close:hover {
     background: var(--border);
     color: var(--text);
-}
-
-/* Unsaved SQL: a dot where the cross is, and the cross back on hover, as VS Code shows it. */
-.tab-dot {
-    display: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: currentColor;
-}
-
-.tab.dirty .tab-dot {
-    display: block;
-}
-
-.tab.dirty .tab-close .icon {
-    display: none;
-}
-
-.tab.dirty .tab-close:hover .tab-dot {
-    display: none;
-}
-
-.tab.dirty .tab-close:hover .icon {
-    display: block;
 }
 
 .tab-spinner {
@@ -1079,14 +1053,40 @@ th .colinfo .warn-line {
     min-height: 0;
 }
 
+/* Below the toolbar: the editor and the results in one column, the history panel beside them. */
+.qbody {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+}
+
+.qmain {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+/* The History button sits at the far end of the toolbar, above the panel it opens. */
+.qtoolbar-end {
+    margin-left: auto;
+}
+
+.tool[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
 /* The editor keeps exactly the share the handle gives it, and the result takes what is left.
    Without flex-shrink:0 the editor is squeezed by the result's content and the split silently
    drifts: dragging to 65% left it sitting at 47%. */
-.workbench > .pane:first-of-type {
+.qmain > .pane:first-of-type {
     flex: 0 0 auto;
 }
 
-.workbench > .result-pane {
+.qmain > .result-pane {
     flex: 1 1 0;
 }
 
@@ -4270,7 +4270,7 @@ a.otree-row {
 }
 
 /* ---- Results hidden (Cmd/Ctrl+R): the editor takes the height, a thin bar brings them back ---- */
-.workbench > .editor-pane.full {
+.qmain > .editor-pane.full {
     flex: 1 1 0;
 }
 
@@ -4509,4 +4509,243 @@ button.otree-app-settings {
 
 .cell-peek-dialog .warn-line {
     color: var(--warn);
+}
+
+/* ---- Query history: the panel beside a query window, and the connection's history tab ---- */
+.qhistory {
+    flex: 0 0 320px;
+    /* Without these a long one-line query widens the panel to its own length. */
+    width: 320px;
+    min-width: 0;
+    min-height: 0;
+    margin-left: 8px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-right: none;
+    border-bottom: none;
+    border-radius: 8px 0 0 0;
+    background: var(--panel);
+    font-size: 12px;
+}
+
+.qhistory-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+}
+
+.qhistory-head input,
+.hpage-filters input,
+.hpage-filters select {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 8px;
+    font: inherit;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: inherit;
+}
+
+.qhistory-close {
+    display: inline-flex;
+    padding: 3px;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.qhistory-close:hover {
+    background: var(--border);
+    color: var(--text);
+}
+
+.qhistory-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.qhistory-empty {
+    padding: 16px 10px;
+    color: var(--muted);
+}
+
+.qhistory-day {
+    position: sticky;
+    top: 0;
+    padding: 6px 10px 2px;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.qhistory-item {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    user-select: none;
+}
+
+.qhistory-item:hover {
+    background: var(--head);
+}
+
+.qhistory-item.open {
+    background: var(--accent-soft);
+    cursor: default;
+}
+
+.qhistory-meta {
+    display: flex;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.qhistory-db {
+    color: var(--text);
+}
+
+.qhistory-sql {
+    font-family: var(--mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.qhistory-sql.full {
+    margin: 4px 0;
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre;
+    text-overflow: clip;
+    user-select: text;
+}
+
+.qhistory-sets {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.qhistory-error {
+    font-size: 11px;
+    color: var(--danger);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.qhistory-item.open .qhistory-error {
+    white-space: normal;
+}
+
+.qhistory-actions {
+    display: flex;
+    gap: 6px;
+    padding-top: 6px;
+}
+
+.qhistory-foot {
+    padding: 6px 10px;
+    border-top: 1px solid var(--border);
+}
+
+.qhistory-foot a {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.hpage-filters {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.hpage-filters input {
+    flex: 0 1 360px;
+}
+
+.hpage-filters select {
+    flex: 0 0 auto;
+}
+
+.hpage-filters .tool {
+    margin-left: auto;
+}
+
+table.hpage-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    table-layout: fixed;
+}
+
+table.hpage-table th {
+    text-align: left;
+    font-weight: 500;
+    color: var(--muted);
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--border);
+}
+
+table.hpage-table td {
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+table.hpage-table tbody tr {
+    cursor: pointer;
+}
+
+table.hpage-table tbody tr:hover td {
+    background: var(--head);
+}
+
+table.hpage-table tr.open td {
+    background: var(--accent-soft);
+}
+
+table.hpage-table td.hpage-sql {
+    font-family: var(--mono);
+}
+
+table.hpage-table td.hpage-error {
+    color: var(--danger);
+}
+
+table.hpage-table tr.hpage-detail td {
+    white-space: normal;
+    cursor: default;
+    background: var(--accent-soft);
+}
+
+.hpage-detail pre {
+    margin: 0 0 8px;
+    max-height: 320px;
+    overflow: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    white-space: pre;
+}
+
+.hpage-detail .qhistory-actions {
+    padding-top: 0;
+}
+
+.hpage-more {
+    padding: 10px 0;
 }

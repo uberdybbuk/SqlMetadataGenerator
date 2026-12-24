@@ -167,15 +167,7 @@ export function TabBar() {
         strip.current?.querySelector<HTMLElement>(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }, [tabs.activeId]);
 
-    const requestClose = (tab: Tab) => {
-        if (tabs.isDirty(tab.id)) {
-            const title = tab.name ?? describeRoute(tab.pathname).title;
-            if (!window.confirm(`Close "${title}"? The SQL typed in it will be lost.`)) {
-                return;
-            }
-        }
-        tabs.close(tab.id);
-    };
+    const requestClose = (tab: Tab) => tabs.close(tab.id);
 
     // A new query starts on the database the active tab is on.
     const newQuery =
@@ -217,7 +209,6 @@ export function TabBar() {
                 const route = describeRoute(tab.pathname);
                 const isActive = tab.id === tabs.activeId;
                 const busy = tabs.busy.has(tab.id);
-                const dirty = tabs.isDirty(tab.id);
                 // Every tab inside a database says which one, so two tabs of the same table on two
                 // databases can be told apart. A database's own tab is already called by its name:
                 // "Bpm Bpm" says nothing twice.
@@ -228,9 +219,6 @@ export function TabBar() {
                 }
                 if (tab.preview) {
                     classes.push("preview");
-                }
-                if (dirty) {
-                    classes.push("dirty");
                 }
                 // The dragged tab follows the pointer. The tabs between its old place and its slot
                 // slide one tab's width towards the place it left.
@@ -324,14 +312,13 @@ export function TabBar() {
                             type="button"
                             className="tab-close"
                             aria-label={`Close ${title}`}
-                            title={dirty ? "Has unsaved SQL" : "Close"}
+                            title="Close"
                             onClick={(e) => {
                                 e.stopPropagation();
                                 requestClose(tab);
                             }}
                             onDoubleClick={(e) => e.stopPropagation()}
                         >
-                            <span className="tab-dot" />
                             <Icon name="x" size={13} label="close" />
                         </button>
                     </div>

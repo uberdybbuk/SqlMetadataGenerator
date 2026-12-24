@@ -387,7 +387,9 @@ export function ObjectTree({ alias }: { alias: string }) {
 
     // The tree stays on screen while a tab with no server is in front (the connection list, the
     // settings), and it keeps showing where its own server's last tab was rather than closing up.
-    const ownPath = pathname.split("/").filter(Boolean).map(decodeURIComponent)[1] === alias;
+    // The server's query history is no place in a database either: "_history" is not a database.
+    const pathParts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    const ownPath = pathParts[1] === alias && pathParts[2] !== "_history";
     const [lastOwnPath, setLastOwnPath] = useState(() => (ownPath ? pathname : `/app/${encodeURIComponent(alias)}`));
     if (ownPath && pathname !== lastOwnPath) {
         setLastOwnPath(pathname);

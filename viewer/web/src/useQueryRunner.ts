@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, type QueryResult } from "./api";
+import { addHistory, type HistoryEntry } from "./history";
 import type { ResultSetView } from "./ResultGrid";
 import { useCurrentTab } from "./tabs/TabStore";
 
@@ -28,6 +29,8 @@ export function useQueryRunner(alias: string, db: string): QueryRunner {
     const [state, setState] = useState<RunnerState>(IDLE);
     const controller = useRef<AbortController | null>(null);
     const alive = useRef(true);
+    const tab = useCurrentTab();
+    const tabId = tab?.id ?? null;
 
     useEffect(() => {
         alive.current = true;
@@ -54,14 +57,48 @@ export function useQueryRunner(alias: string, db: string): QueryRunner {
             controller.current = abort;
             previous?.abort();
             const started = performance.now();
+            const ranAt = Date.now();
+            // Every run goes into the history, however it ended. Written even when the screen no
+            // longer wants the answer (the tab was closed meanwhile): the query did run.
+            const record = (fields: Partial<HistoryEntry>) =>
+                sql.trim() !== "" &&
+                void addHistory({
+                    alias,
+                    db,
+                    tabId,
+                    sql,
+                    ranAt,
+                    elapsedMs: Math.round(performance.now() - started),
+                    outcome: "ok",
+                    error: null,
+                    sets: [],
+                    rowLimitReached: false,
+                    messageCount: 0,
+                    ...fields,
+                });
             setState({ data: null, error: null, loading: true, ran: true, cancelledAfterMs: null });
             api.query(alias, db, sql, abort.signal)
                 .then((data) => {
+                    record({
+                        elapsedMs: data.elapsedMs,
+                        outcome: data.error ? "error" : "ok",
+                        error: data.error,
+                        sets: data.resultSets.map((set) => ({ columns: set.columns.length, rows: set.rows.length, capped: set.capped })),
+                        rowLimitReached: data.rowLimitReached,
+                        messageCount: data.messages.length,
+                    });
                     if (alive.current && controller.current === abort) {
                         setState({ data, error: null, loading: false, ran: true, cancelledAfterMs: null });
                     }
                 })
                 .catch((err: unknown) => {
+                    // Aborted because a newer run or another database took over is not a run
+                    // anyone asked to stop, so only a real cancel or failure is recorded.
+                    if (!abort.signal.aborted) {
+                        record({ outcome: "error", error: err instanceof Error ? err.message : String(err) });
+                    } else if (controller.current === abort || !alive.current) {
+                        record({ outcome: "cancelled" });
+                    }
                     // Unmounted, or replaced by a newer run (or a move to another database) that
                     // already owns the state: nothing here is for the screen any more.
                     if (!alive.current || controller.current !== abort) {
@@ -85,14 +122,13 @@ export function useQueryRunner(alias: string, db: string): QueryRunner {
                     setState({ data: null, error: message, loading: false, ran: true, cancelledAfterMs: null });
                 });
         },
-        [alias, db],
+        [alias, db, tabId],
     );
 
     const cancel = useCallback(() => controller.current?.abort(), []);
 
     // The tab shows that something is running in it, which matters most when it is not the one
     // in front. Leaving the tab (closing it unmounts this) aborts the query above.
-    const tab = useCurrentTab();
     const setBusy = tab?.setBusy;
     useEffect(() => {
         if (!setBusy) {

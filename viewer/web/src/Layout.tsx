@@ -61,6 +61,11 @@ function buildCrumbs(pathname: string): Crumb[] {
         return crumbs;
     }
 
+    if (db === "_history") {
+        crumbs.push({ label: "Query history", href: pathname });
+        return crumbs;
+    }
+
     const d = encodeURIComponent(db);
     crumbs.push({
         label: decodeURIComponent(db),
