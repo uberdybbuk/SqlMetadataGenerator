@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { Link, useNavigate } from "react-router-dom";
 
 import { Icon, type IconName } from "../Icon";
+import { Marked } from "../Marked";
 
 // The server and database pickers at the top of the object tree. A native select cannot filter
 // thirty databases or show their sizes, so this draws its own list.
@@ -12,6 +13,8 @@ import { Icon, type IconName } from "../Icon";
 export interface ComboItem {
     key: string;
     label: string;
+    // The letters of the label the filter matched.
+    marks?: number[];
     icon?: IconName;
     href?: string;
     // Faint text on the right: a database's size.
@@ -227,7 +230,9 @@ export function Combo({ label, icon, value, placeholder, meta, plain, searchPlac
                                     const body = (
                                         <>
                                             {item.icon && <Icon name={item.icon} size={14} />}
-                                            <span className="combo-label">{item.label}</span>
+                                            <span className="combo-label">
+                                                <Marked text={item.label} marks={item.marks} />
+                                            </span>
                                             {item.meta && <span className="combo-meta">{item.meta}</span>}
                                             {item.badge && <span className="combo-badge">{item.badge}</span>}
                                         </>

@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { api, type DatabaseInfo, type TreeEntry } from "../api";
 import { formatMb } from "../format";
+import { fuzzyMatch, normalizeQuery } from "../fuzzy";
+import { Marked } from "../Marked";
 import { useApi } from "../useApi";
 import { Icon, type IconName } from "../Icon";
 import { setSetting, useSetting } from "../settings";
@@ -116,6 +118,10 @@ interface Row {
     icon?: IconName;
     count?: number;
     muted?: boolean;
+    // While filtering: which letters of the label the filter matched, and how well the object
+    // matched. The best one is what Enter in the filter box opens.
+    marks?: number[];
+    score?: number;
     expandable: boolean;
     expanded: boolean;
     href?: string;
@@ -210,9 +216,18 @@ function buildRows({ alias, db, database, expanded, grouped, filter }: BuildInpu
         return [note("error", `${inventory.error} Click to try again.`, namesKey(alias, db))];
     }
 
-    const entries = searching
-        ? inventory.value.filter((e) => `${e.schema}.${e.name}`.toLowerCase().includes(filter))
-        : inventory.value;
+    // A fuzzy match on schema.name. While filtering, the best matches come first in each folder.
+    const matches = new Map<TreeEntry, { score: number; positions: number[] }>();
+    let entries = inventory.value;
+    if (searching) {
+        for (const entry of entries) {
+            const match = fuzzyMatch(filter, `${entry.schema}.${entry.name}`);
+            if (match) {
+                matches.set(entry, match);
+            }
+        }
+        entries = [...matches.keys()];
+    }
     if (entries.length === 0) {
         // model, msdb and many a new database hold nothing of their own. Saying so beats an
         // empty panel. A filter with no match says so under the filter's own heading instead.
@@ -234,6 +249,9 @@ function buildRows({ alias, db, database, expanded, grouped, filter }: BuildInpu
         if (!list) {
             continue;
         }
+        if (searching) {
+            sortByScore(list, matches, grouped);
+        }
         const fid = folderId(db, kind);
         const folderOpen = searching || expanded.has(fid);
         rows.push({
@@ -252,11 +270,17 @@ function buildRows({ alias, db, database, expanded, grouped, filter }: BuildInpu
         }
 
         const pushObject = (entry: TreeEntry, parent: string, depth: number, text: string) => {
+            const match = matches.get(entry);
+            // The match is over schema.name. A row that shows the name alone shifts it, and
+            // the letters that landed on the schema are not on that row.
+            const shift = text.length - (entry.schema.length + 1 + entry.name.length);
             rows.push({
                 id: objectId(db, kind, entry.schema, entry.name),
                 parent,
                 depth,
                 label: text,
+                marks: match?.positions.map((p) => p + shift).filter((p) => p >= 0),
+                score: match?.score,
                 icon,
                 expandable: false,
                 expanded: false,
@@ -302,6 +326,23 @@ function buildRows({ alias, db, database, expanded, grouped, filter }: BuildInpu
         }
     }
     return rows;
+}
+
+// Best match first. Grouped by schema, a schema's objects have to stay together: the schemas go
+// by their best object, the objects inside by their own score. Equal scores keep the inventory's
+// alphabetical order, as the sort is stable.
+function sortByScore(list: TreeEntry[], matches: Map<TreeEntry, { score: number }>, grouped: boolean): void {
+    const score = (e: TreeEntry) => matches.get(e)?.score ?? -Infinity;
+    if (!grouped) {
+        list.sort((a, b) => score(b) - score(a));
+        return;
+    }
+    const schemaBest = new Map<string, number>();
+    for (const entry of list) {
+        schemaBest.set(entry.schema, Math.max(schemaBest.get(entry.schema) ?? -Infinity, score(entry)));
+    }
+    const rank = (e: TreeEntry) => schemaBest.get(e.schema)!;
+    list.sort((a, b) => rank(b) - rank(a) || (a.schema < b.schema ? -1 : a.schema > b.schema ? 1 : 0) || score(b) - score(a));
 }
 
 // ---------------------------------------------------------------- recent databases
@@ -425,7 +466,7 @@ export function ObjectTree({ alias }: { alias: string }) {
         }
     }
 
-    const filter = search.trim().toLowerCase();
+    const filter = normalizeQuery(search);
 
     // Read what is on screen. Nothing here sets state before a request settles. Keyed on `settled`
     // too: a retry or a refresh empties the cache and bumps it, and this reads the entry again.
@@ -721,11 +762,12 @@ export function ObjectTree({ alias }: { alias: string }) {
     const databaseHref = (name: string) =>
         `${base}/${encodeURIComponent(name)}${place.section ? `/${encodeURIComponent(place.section)}` : ""}`;
 
-    const databaseItem = (database: DatabaseInfo, prefix: string): ComboItem => {
+    const databaseItem = (database: DatabaseInfo, prefix: string, marks?: number[]): ComboItem => {
         const here = database.name === place.db;
         return {
             key: `${prefix}${SEP}${database.name}`,
             label: database.name,
+            marks,
             icon: "database",
             meta: formatMb(database.dataMb),
             current: here,
@@ -757,8 +799,14 @@ export function ObjectTree({ alias }: { alias: string }) {
 
         // Hidden system databases are not searched either: what is not shown cannot be a match.
         const listed = showSystem ? databases : userDatabases;
-        if (query) {
-            const items = listed.filter((d) => d.name.toLowerCase().includes(query)).map((d) => databaseItem(d, "match"));
+        // Fuzzy, as the object filter: best match first, equal scores in the server's order.
+        const fuzzy = normalizeQuery(query);
+        if (fuzzy) {
+            const items = listed
+                .map((d) => ({ d, match: fuzzyMatch(fuzzy, d.name) }))
+                .filter((x) => x.match !== null)
+                .sort((a, b) => b.match!.score - a.match!.score)
+                .map(({ d, match }) => databaseItem(d, "match", match!.positions));
             return [{ key: "matches", items }, ...(showSystem ? [] : systemSection)];
         }
 
@@ -864,7 +912,14 @@ export function ObjectTree({ alias }: { alias: string }) {
                                 setSearch("");
                             } else if (e.key === "ArrowDown" || e.key === "Enter") {
                                 e.preventDefault();
-                                const firstObject = rows.find((r) => r.id.startsWith("object")) ?? rows[0];
+                                // The best match, whatever folder it is in.
+                                const firstObject =
+                                    rows.reduce<Row | undefined>(
+                                        (best, r) => (r.score !== undefined && (best === undefined || r.score > best.score!) ? r : best),
+                                        undefined,
+                                    ) ??
+                                    rows.find((r) => r.id.startsWith("object")) ??
+                                    rows[0];
                                 if (firstObject) {
                                     setFocused(firstObject.id);
                                     if (e.key === "Enter") {
@@ -938,7 +993,9 @@ export function ObjectTree({ alias }: { alias: string }) {
                                     {row.expandable ? (row.expanded ? "▾" : "▸") : ""}
                                 </span>
                                 {row.icon && <Icon name={row.icon} size={14} />}
-                                <span className="label">{row.label}</span>
+                                <span className="label">
+                                    <Marked text={row.label} marks={row.marks} />
+                                </span>
                                 {row.count !== undefined && <span className="count">{row.count.toLocaleString("en-US")}</span>}
                             </>
                         );

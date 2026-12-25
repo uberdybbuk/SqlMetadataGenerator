@@ -4092,6 +4092,13 @@ a.otree-row {
     font-size: 12px;
 }
 
+.otree-row .label mark,
+.combo-label mark {
+    background: none;
+    color: var(--accent);
+    font-weight: 600;
+}
+
 .otree-row .count {
     margin-left: auto;
     padding-left: 8px;
