@@ -5,6 +5,7 @@ import { api, type ColumnSummary, type IndexSummary, type PreviewResult, type Ta
 import { useApi, type AsyncState } from "../useApi";
 import { formatType, unwrapDefault } from "../format";
 import { DataTable, type Column } from "../DataTable";
+import { downloadQueryJson } from "../exportResult";
 import { Icon } from "../Icon";
 import { ResultGrid, type ResultColumn } from "../ResultGrid";
 import { QueryWindow } from "../QueryWindow";
@@ -215,6 +216,11 @@ function DataTab({
             messages={active.messages}
             error={active.statementError}
             batchNote={active.batchNote}
+            onExport={
+                runner.ran && runner.data
+                    ? () => runner.data && downloadQueryJson(alias, db, runner.data, runner.ranAt)
+                    : undefined
+            }
         />
     ) : (
         <div className="result">

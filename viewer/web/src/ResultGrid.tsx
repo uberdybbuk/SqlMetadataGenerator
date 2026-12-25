@@ -46,6 +46,9 @@ export interface ResultGridProps {
     error?: string | null;
     // Said once for the whole batch, e.g. that reading stopped at its total row limit.
     batchNote?: string;
+    // Saves the query and its answer as a file. Left out where there is nothing of the user's
+    // to save, such as a table's preview.
+    onExport?: () => void;
 }
 
 interface GridRow {
@@ -65,7 +68,7 @@ interface FieldRow {
 // status bar says how many are shown so the cut is never silent.
 const MAX_TRANSPOSED = 50;
 
-export function ResultGrid({ sets, elapsedMs, messages, error, batchNote }: ResultGridProps) {
+export function ResultGrid({ sets, elapsedMs, messages, error, batchNote, onExport }: ResultGridProps) {
     const layout = useSetting("grid.resultSets");
     const multiple = sets.length > 1;
     const stacked = multiple && layout === "stacked";
@@ -152,6 +155,15 @@ export function ResultGrid({ sets, elapsedMs, messages, error, batchNote }: Resu
                             tabs
                         </button>
                     </div>
+                )}
+                {onExport && (
+                    <button
+                        className="tool"
+                        onClick={onExport}
+                        title="Save the query, its result sets and messages as a JSON file"
+                    >
+                        Export JSON
+                    </button>
                 )}
                 {toggleResults && (
                     <button className="icon-button" onClick={toggleResults} title={`Hide the results (${MOD}R)`}>

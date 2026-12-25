@@ -1,6 +1,7 @@
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { api } from "../api";
+import { downloadQueryJson } from "../exportResult";
 import { useApi } from "../useApi";
 import { batchNote, resultSetViews, useQueryRunner } from "../useQueryRunner";
 import { QueryWindow } from "../QueryWindow";
@@ -38,6 +39,7 @@ export function QueryPage() {
             messages={runner.data.messages}
             error={runner.data.error}
             batchNote={batchNote(runner.data)}
+            onExport={() => runner.data && downloadQueryJson(alias, db, runner.data, runner.ranAt)}
         />
     ) : (
         <div className="result">

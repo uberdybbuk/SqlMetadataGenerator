@@ -14,13 +14,15 @@ export interface QueryRunner {
     ran: boolean;
     // How long the last query had been running when the user cancelled it; null otherwise.
     cancelledAfterMs: number | null;
+    // When the query on screen was started, for an export to say when it ran.
+    ranAt: number | null;
     run: (sql: string) => void;
     cancel: () => void;
 }
 
 type RunnerState = Omit<QueryRunner, "run" | "cancel">;
 
-const IDLE: RunnerState = { data: null, error: null, loading: false, ran: false, cancelledAfterMs: null };
+const IDLE: RunnerState = { data: null, error: null, loading: false, ran: false, cancelledAfterMs: null, ranAt: null };
 
 // Running a query is an action, not a subscription: it happens when someone asks, and asking again
 // with the same text must run it again. That is the opposite of useApi, which fetches from
@@ -76,7 +78,7 @@ export function useQueryRunner(alias: string, db: string): QueryRunner {
                     messageCount: 0,
                     ...fields,
                 });
-            setState({ data: null, error: null, loading: true, ran: true, cancelledAfterMs: null });
+            setState({ data: null, error: null, loading: true, ran: true, cancelledAfterMs: null, ranAt });
             api.query(alias, db, sql, abort.signal)
                 .then((data) => {
                     record({
@@ -88,7 +90,7 @@ export function useQueryRunner(alias: string, db: string): QueryRunner {
                         messageCount: data.messages.length,
                     });
                     if (alive.current && controller.current === abort) {
-                        setState({ data, error: null, loading: false, ran: true, cancelledAfterMs: null });
+                        setState({ data, error: null, loading: false, ran: true, cancelledAfterMs: null, ranAt });
                     }
                 })
                 .catch((err: unknown) => {
@@ -115,11 +117,12 @@ export function useQueryRunner(alias: string, db: string): QueryRunner {
                             loading: false,
                             ran: true,
                             cancelledAfterMs: Math.round(performance.now() - started),
+                            ranAt,
                         });
                         return;
                     }
                     const message = err instanceof Error ? err.message : String(err);
-                    setState({ data: null, error: message, loading: false, ran: true, cancelledAfterMs: null });
+                    setState({ data: null, error: message, loading: false, ran: true, cancelledAfterMs: null, ranAt });
                 });
         },
         [alias, db, tabId],
