@@ -460,8 +460,8 @@ internal static class ExplorerEndpoints
 
                     if (asFiles)
                     {
-                        var files = bundle.Items
-                            .Select(item => (Path: ScriptBundle.FilePath(item), Content: item.Sql.TrimEnd() + "\n"))
+                        var files = ScriptBundle.FilePaths(bundle.Items)
+                            .Zip(bundle.Items, (path, item) => (Path: path, Content: item.Sql.TrimEnd() + "\n"))
                             .ToList();
                         // In a file of its own rather than on top of every script: the date changes
                         // with each run, and a folder compared in git would differ in every file.

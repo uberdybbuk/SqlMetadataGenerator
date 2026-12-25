@@ -184,19 +184,22 @@ public static class DataScripter
     // Cycles are real — a self-reference, or two tables pointing at each other — and NO order fixes
     // them. When one is found the caller is told, and it turns the constraints off around the whole
     // load rather than pretending an order exists.
+    //
+    // Names are compared ordinally: they all come from the catalog, and on a case-sensitive
+    // database two tables can differ only in letter case.
     public static (List<TableInfo> Ordered, bool HasCycle) SortByDependency(IReadOnlyList<TableInfo> tables)
     {
         string KeyOf(ObjectName name) => $"{name.Schema}.{name.Name}";
 
-        var byName = new Dictionary<string, TableInfo>(StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<string, TableInfo>(StringComparer.Ordinal);
         foreach (var t in tables)
         {
             byName[KeyOf(t.Name)] = t;
         }
 
         var ordered = new List<TableInfo>();
-        var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var placed = new HashSet<string>(StringComparer.Ordinal);
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
         bool cycle = false;
 
         void Visit(TableInfo table)
@@ -216,7 +219,7 @@ public static class DataScripter
             foreach (var fk in table.ForeignKeys)
             {
                 string parent = KeyOf(fk.ReferencedTable);
-                if (string.Equals(parent, key, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(parent, key, StringComparison.Ordinal))
                 {
                     // A self-reference. No ordering of TABLES helps; the rows inside this one
                     // point at each other.

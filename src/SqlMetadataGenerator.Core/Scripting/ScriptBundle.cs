@@ -97,16 +97,35 @@ public static class ScriptBundle
         // INSERT needs the column list, the identity flag and the foreign keys just as much.
         bool wantsTableMetadata = Wants("tables") || data.Count > 0;
 
-        // A set per kind, so an object read from the catalog can be matched back to the request.
-        // Names are compared case-insensitively: the request comes from a URL and a UI, and SQL
-        // Server's own comparison depends on a collation this code has no business assuming.
+        // The requests per kind, so an object read from the catalog can be matched back to one.
+        //
+        // An exact (ordinal) match wins. A database with a case-sensitive collation can hold
+        // dbo.GetPLeasing and dbo.GetPleasing side by side, and ticking one of them must not bring
+        // the other along. Only a request that matches nothing exactly falls back to a
+        // case-insensitive match, because the request can come from a hand-typed URL.
         var chosen = byKind.ToDictionary(
             kv => kv.Key,
-            kv => new HashSet<string>(kv.Value.Select(Key), StringComparer.OrdinalIgnoreCase),
+            kv => new HashSet<string>(kv.Value.Select(Key), StringComparer.Ordinal),
             StringComparer.OrdinalIgnoreCase);
 
-        bool Chose(string kind, string schema, string name) =>
-            chosen.TryGetValue(kind, out var set) && set.Contains($"{schema}.{name}");
+        List<T> Pick<T>(string kind, IEnumerable<T> catalog, Func<T, ObjectName> nameOf)
+        {
+            var all = catalog.ToList();
+            if (!chosen.TryGetValue(kind, out var requested))
+            {
+                return [];
+            }
+
+            var exact = new HashSet<string>(all.Select(o => NameKey(nameOf(o))), StringComparer.Ordinal);
+            var loose = new HashSet<string>(requested.Where(r => !exact.Contains(r)), StringComparer.OrdinalIgnoreCase);
+            return all
+                .Where(o =>
+                {
+                    string key = NameKey(nameOf(o));
+                    return requested.Contains(key) || loose.Contains(key);
+                })
+                .ToList();
+        }
 
         bool wantsModules = KindOrder.Any(k => IsModuleKind(k) && Wants(k));
 
@@ -194,8 +213,10 @@ public static class ScriptBundle
 
         // The definitions are fetched only for the modules that were actually ticked; the headers
         // above are the cheap read that says which object_ids those are.
-        var wantedHeaders = (await headersTask)
-            .Where(h => Chose(h.Kind, h.Name.Schema, h.Name.Name))
+        var allHeaders = await headersTask;
+        var wantedHeaders = KindOrder
+            .Where(IsModuleKind)
+            .SelectMany(kind => Pick(kind, allHeaders.Where(h => h.Kind == kind), h => h.Name))
             .ToList();
         if (wantsModules)
         {
@@ -210,13 +231,18 @@ public static class ScriptBundle
         }
 
         // A module's kind is not on RoutineInfo, so it is carried over from the header that asked
-        // for it. Keyed on the identity, because that is what both sides agree on.
-        var kindByName = wantedHeaders.ToDictionary(
-            h => Key(new ScriptableObject(h.Kind, h.Name.Schema, h.Name.Name)),
-            h => h.Kind,
-            StringComparer.OrdinalIgnoreCase);
+        // for it. ReadModuleDefinitionsAsync returns one definition per header, in header order,
+        // so the two lists pair up by position. Pairing by name broke on a case-sensitive database
+        // where two modules differ only in letter case.
+        if (modules.Count != wantedHeaders.Count)
+        {
+            throw new InvalidOperationException(
+                $"Read {modules.Count} module definitions for {wantedHeaders.Count} headers.");
+        }
+        var kindedModules = wantedHeaders.Zip(modules, (h, m) => (h.Kind, Module: m)).ToList();
 
         var items = new List<Item>();
+        // Case-insensitive on purpose: a request that matched loosely is still found.
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var missingData = new List<string>();
         List<string> cycleTables = [];
@@ -246,35 +272,35 @@ public static class ScriptBundle
             switch (kind)
             {
                 case "dataTypes":
-                    foreach (var t in (await dataTypesTask).Where(t => Chose(kind, t.Name.Schema, t.Name.Name)))
+                    foreach (var t in Pick(kind, await dataTypesTask, t => t.Name))
                     {
                         Add(kind, t.Name.Schema, t.Name.Name, Folders[kind], UserDefinedTypeScripter.Script(t, format));
                     }
                     break;
 
                 case "tableTypes":
-                    foreach (var t in (await tableTypesTask).Where(t => Chose(kind, t.Name.Schema, t.Name.Name)))
+                    foreach (var t in Pick(kind, await tableTypesTask, t => t.Name))
                     {
                         Add(kind, t.Name.Schema, t.Name.Name, Folders[kind], TableTypeScripter.Script(t, format));
                     }
                     break;
 
                 case "sequences":
-                    foreach (var q in (await sequencesTask).Where(q => Chose(kind, q.Name.Schema, q.Name.Name)))
+                    foreach (var q in Pick(kind, await sequencesTask, q => q.Name))
                     {
                         Add(kind, q.Name.Schema, q.Name.Name, Folders[kind], SequenceScripter.Script(q, format));
                     }
                     break;
 
                 case "tables":
-                    foreach (var t in (await tablesTask).Where(t => Chose(kind, t.Name.Schema, t.Name.Name)))
+                    foreach (var t in Pick(kind, await tablesTask, t => t.Name))
                     {
                         Add(kind, t.Name.Schema, t.Name.Name, Folders[kind], TableScripter.Script(t, format));
                     }
                     break;
 
                 case "synonyms":
-                    foreach (var y in (await synonymsTask).Where(y => Chose(kind, y.Name.Schema, y.Name.Name)))
+                    foreach (var y in Pick(kind, await synonymsTask, y => y.Name))
                     {
                         Add(kind, y.Name.Schema, y.Name.Name, Folders[kind], SynonymScripter.Script(y, format));
                     }
@@ -282,11 +308,9 @@ public static class ScriptBundle
 
                 default:
                     // views / functions / procedures / triggers, in KindOrder's order.
-                    foreach (var m in modules)
+                    foreach (var (moduleKind, m) in kindedModules)
                     {
-                        string key = $"{m.Name.Schema}.{m.Name.Name}";
-                        if (kindByName.TryGetValue(key, out string? moduleKind) &&
-                            string.Equals(moduleKind, kind, StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(moduleKind, kind, StringComparison.OrdinalIgnoreCase))
                         {
                             Add(kind, m.Name.Schema, m.Name.Name, m.CategoryFolder, ModuleScripter.Script(m.Definition, format));
                         }
@@ -305,20 +329,28 @@ public static class ScriptBundle
         {
             var allTables = await tablesTask;
             var chosenTables = new List<TableInfo>();
-            var requestByTable = new Dictionary<string, DataScripter.Request>(StringComparer.OrdinalIgnoreCase);
+            // Ordinal: two tables that differ only in letter case are two tables. The same exact
+            // match first, loose match second rule as for the objects above.
+            var requestByTable = new Dictionary<string, DataScripter.Request>(StringComparer.Ordinal);
 
             foreach (var request in data)
             {
                 var hit = allTables.FirstOrDefault(t =>
-                    string.Equals(t.Name.Schema, request.Schema, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(t.Name.Name, request.Name, StringComparison.OrdinalIgnoreCase));
+                              string.Equals(t.Name.Schema, request.Schema, StringComparison.Ordinal) &&
+                              string.Equals(t.Name.Name, request.Name, StringComparison.Ordinal))
+                          ?? allTables.FirstOrDefault(t =>
+                              string.Equals(t.Name.Schema, request.Schema, StringComparison.OrdinalIgnoreCase) &&
+                              string.Equals(t.Name.Name, request.Name, StringComparison.OrdinalIgnoreCase));
                 if (hit is null)
                 {
                     missingData.Add($"data: {request.Schema}.{request.Name}");
                     continue;
                 }
-                chosenTables.Add(hit);
-                requestByTable[$"{hit.Name.Schema}.{hit.Name.Name}"] = request;
+                // The same table asked for twice keeps its first request.
+                if (requestByTable.TryAdd(NameKey(hit.Name), request))
+                {
+                    chosenTables.Add(hit);
+                }
             }
 
             // Parent tables first. A cycle among the chosen tables means no order works, so the
@@ -328,7 +360,7 @@ public static class ScriptBundle
             long rowsTotal = 0;
             foreach (var table in ordered)
             {
-                var ask = requestByTable[$"{table.Name.Schema}.{table.Name.Name}"];
+                var ask = requestByTable[NameKey(table.Name)];
                 string tableName = $"{table.Name.Schema}.{table.Name.Name}";
                 progress?.Describe(RowsPhase, tableName);
                 int rowsHere = 0;
@@ -369,16 +401,17 @@ public static class ScriptBundle
         // there too, which brings its schema in, or it has to exist on the target already, and
         // then so does its schema. Counting them put a CREATE SCHEMA at the top of a data-only
         // script, which is meant to carry no definitions at all.
+        // Ordinal, like the object names: a case-sensitive database can have Sales and sales.
         var needed = items
             .Where(i => i.Kind != DataKind)
             .Select(i => i.Schema)
-            .Where(name => !string.Equals(name, "dbo", StringComparison.OrdinalIgnoreCase))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(name => !string.Equals(name, "dbo", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal)
             .ToList();
 
         if (needed.Count > 0)
         {
-            var known = (await schemasTask).ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+            var known = (await schemasTask).ToDictionary(s => s.Name, StringComparer.Ordinal);
             var preamble = new List<Item>();
             foreach (string name in needed.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
             {
@@ -463,11 +496,48 @@ public static class ScriptBundle
     }
 
     // Tables/Run/TaskInstances.sql — the layout the generator writes to disk, so a bundle
-    // downloaded here drops straight into a tree produced by the CLI.
-    public static string FilePath(Item item) =>
-        string.Equals(item.Kind, "schemas", StringComparison.OrdinalIgnoreCase)
-            ? $"{item.Folder}/{Sanitize(item.Name)}.sql"
-            : $"{item.Folder}/{Sanitize(item.Schema)}/{Sanitize(item.Name)}.sql";
+    // downloaded here drops straight into a tree produced by the CLI. One path per item, in order.
+    //
+    // Worked out for the whole bundle at once, because two items can land on the same path: the
+    // file systems of macOS and Windows ignore letter case, so dbo.GetPLeasing and dbo.GetPleasing
+    // from a case-sensitive database would overwrite each other, and sanitising can merge names
+    // too. SafeFileName, the CLI's own namer, gives the later one a short hash suffix.
+    public static List<string> FilePaths(IReadOnlyList<Item> items)
+    {
+        var dirNamers = new Dictionary<string, SafeFileName>(StringComparer.Ordinal);
+        var dirs = new Dictionary<(string Folder, string Schema), string>();
+        var fileNamers = new Dictionary<string, SafeFileName>(StringComparer.OrdinalIgnoreCase);
+
+        string Dir(string folder, string schema)
+        {
+            if (!dirs.TryGetValue((folder, schema), out string? dir))
+            {
+                if (!dirNamers.TryGetValue(folder, out var namer))
+                {
+                    namer = new SafeFileName();
+                    dirNamers[folder] = namer;
+                }
+                dir = $"{folder}/{namer.Reserve(schema)}";
+                dirs[(folder, schema)] = dir;
+            }
+            return dir;
+        }
+
+        var paths = new List<string>(items.Count);
+        foreach (var item in items)
+        {
+            string dir = string.Equals(item.Kind, "schemas", StringComparison.OrdinalIgnoreCase)
+                ? item.Folder
+                : Dir(item.Folder, item.Schema);
+            if (!fileNamers.TryGetValue(dir, out var namer))
+            {
+                namer = new SafeFileName();
+                fileNamers[dir] = namer;
+            }
+            paths.Add($"{dir}/{namer.Reserve(item.Name)}.sql");
+        }
+        return paths;
+    }
 
     public static string Title(string kind) => kind switch
     {
@@ -518,13 +588,7 @@ public static class ScriptBundle
 
     private static string Key(ScriptableObject o) => $"{o.Schema}.{o.Name}";
 
-    private static Task<List<T>> Empty<T>() => Task.FromResult(new List<T>());
+    private static string NameKey(ObjectName n) => $"{n.Schema}.{n.Name}";
 
-    // A SQL Server identifier can hold characters a file name cannot. The generator's own writer
-    // does the same thing; a name that needs it is rare and a broken zip is not an option.
-    private static string Sanitize(string name)
-    {
-        var invalid = Path.GetInvalidFileNameChars();
-        return new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
-    }
+    private static Task<List<T>> Empty<T>() => Task.FromResult(new List<T>());
 }
