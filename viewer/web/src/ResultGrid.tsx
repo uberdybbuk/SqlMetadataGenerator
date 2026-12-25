@@ -244,6 +244,9 @@ function describe(set: ResultSetView): string {
 // One result set's grid, straight or transposed.
 function SetTable({ set, transposed }: { set: ResultSetView; transposed: boolean }) {
     const { columns, rows } = set;
+    // Column widths are measured from the text, so a grid whose font changes is built again and
+    // measures again. Otherwise a bigger size left every value cut off at the old width.
+    const fontKey = `${useSetting("grid.font")}-${useSetting("grid.fontSize")}`;
 
     const gridRows: GridRow[] = useMemo(
         () => rows.map((values, index) => ({ index, values })),
@@ -264,7 +267,6 @@ function SetTable({ set, transposed }: { set: ResultSetView; transposed: boolean
         const head: Column<FieldRow> = {
             key: "__field",
             header: "Column",
-            className: "mono",
             sortValue: (row) => row.column.name,
             render: (row) => (
                 <>
@@ -284,7 +286,7 @@ function SetTable({ set, transposed }: { set: ResultSetView; transposed: boolean
             cellClassName: (field) =>
                 [
                     field.values[r] === null ? "isnull" : null,
-                    isNumericType(field.column.typeName) ? "num" : "mono",
+                    isNumericType(field.column.typeName) ? "num" : null,
                 ]
                     .filter(Boolean)
                     .join(" ") || undefined,
@@ -316,7 +318,6 @@ function SetTable({ set, transposed }: { set: ResultSetView; transposed: boolean
         ),
         sortValue: (row) => row.values[i],
         render: (row) => formatCell(row.values[i], column.typeName, column.scale),
-        className: isNumericType(column.typeName) ? undefined : "mono",
         // The background of a NULL cell is painted, so "no value" is never confused with "empty value".
         cellClassName: (row) => (row.values[i] === null ? "isnull" : undefined),
         peekNote: column.truncated ? "Truncated to 256 characters for this preview." : undefined,
@@ -324,22 +325,26 @@ function SetTable({ set, transposed }: { set: ResultSetView; transposed: boolean
 
     return transposed ? (
         <DataTable
+            key={fontKey}
             columns={transposedColumns}
             rows={fieldRows}
             rowKey={(row) => String(row.index)}
             dense
             resizable
+            className="result-grid"
             emptyNote="The query returned no rows."
         />
     ) : (
         // The headers show even when no rows came back: which columns were queried is
         // information independent of the result being empty.
         <DataTable
+            key={fontKey}
             columns={dataColumns}
             rows={gridRows}
             rowKey={(row) => String(row.index)}
             dense
             resizable
+            className="result-grid"
             emptyNote="The query returned no rows."
         />
     );

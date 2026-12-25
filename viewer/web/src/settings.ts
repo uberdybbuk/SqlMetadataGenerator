@@ -118,6 +118,33 @@ export const SETTINGS = [
         default: true,
     },
     {
+        id: "grid.font",
+        section: "Result Grid",
+        title: "Font",
+        description:
+            "The typeface of query results. Arial is closest to the Microsoft Sans Serif SSMS uses. The headers use the same font, at normal weight.",
+        kind: "choice",
+        options: [
+            { value: "arial", label: "Arial" },
+            { value: "system", label: "System UI" },
+            { value: "helvetica", label: "Helvetica Neue" },
+            { value: "tahoma", label: "Tahoma" },
+            { value: "verdana", label: "Verdana" },
+            { value: "mono", label: "Monospace" },
+        ],
+        default: "arial",
+    },
+    {
+        id: "grid.fontSize",
+        section: "Result Grid",
+        title: "Font Size",
+        description: "Font size of query results, in pixels.",
+        kind: "number",
+        min: 9,
+        max: 20,
+        default: 12,
+    },
+    {
         id: "grid.resultSets",
         section: "Result Grid",
         title: "Multiple Result Sets",

@@ -737,6 +737,31 @@ tbody tr:hover td.isnull {
     cursor: help;
 }
 
+/* ---- Result grid font ---- */
+/* Query results take the font from the settings (gridFont.ts), at one size for headers and cells
+   and with no bold header, as SSMS draws them. Numbers use it too: a mono column next to sans text
+   was what made the grid look heavy, and tabular-nums already lines the digits up. The lists keep
+   the app's own type. Antialiased because macOS's default smoothing thickens every stroke. */
+.table-wrap.result-grid table {
+    font-family: var(--grid-font);
+    font-size: var(--grid-font-size);
+    -webkit-font-smoothing: antialiased;
+}
+
+.table-wrap.result-grid th {
+    font-size: inherit;
+    font-weight: 400;
+}
+
+.table-wrap.result-grid th .hname,
+.table-wrap.result-grid th .hname.pick {
+    font-weight: 400;
+}
+
+.table-wrap.result-grid td.num {
+    font-family: inherit;
+}
+
 /* ---- Column width dragging ---- */
 th .resizer {
     position: absolute;

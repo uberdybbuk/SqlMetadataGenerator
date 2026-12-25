@@ -81,6 +81,8 @@ interface DataTableProps<T> {
     dense?: boolean;
     // Width adjustment by dragging the column edges.
     resizable?: boolean;
+    // Added to the wrapper's classes, for a caller that styles its grids apart from the lists.
+    className?: string;
     // The upper bound on a measured width, so one long value cannot swallow the screen.
     maxWidth?: number;
     // What the table says when it has no rows. The wording belongs to the caller: "no rows" from
@@ -132,6 +134,7 @@ export function DataTable<T>({
     limit,
     dense,
     resizable,
+    className,
     maxWidth = 320,
     emptyNote = "No rows.",
 }: DataTableProps<T>) {
@@ -693,7 +696,7 @@ export function DataTable<T>({
     return (
         <>
             <div
-                className={dense ? "table-wrap dense" : "table-wrap"}
+                className={["table-wrap", dense ? "dense" : "", className ?? ""].filter(Boolean).join(" ")}
                 ref={wrapRef}
                 // Focusable so that a click in the grid takes focus away from the editor, which is what
                 // the copy handler and the keys go by. Focused explicitly: Safari does not focus a
